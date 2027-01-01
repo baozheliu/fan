@@ -1,0 +1,37 @@
+# Xcode
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+DerivedData/
+*.moved-aside
+*.pbxuser
+*.mode1v3
+*.mode2v3
+*.perspectivev3
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Packages/FanKit/.build/
+Packages/FanKit/.swiftpm/
+
+# macOS
+.DS_Store
+
+# Local screen recordings / media
+*.MP4
+*.mp4
+*.mov
+
+# Local logs / traces / secrets
+*.log
+ble_trace.log
+.env
+.env.*
+*.pem
+*.p12
+*.mobileprovision

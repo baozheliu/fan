@@ -1,0 +1,25 @@
+FanControl
+Copyright (c) 2027 baozheliu
+
+This product includes software developed as an independent, unofficial client
+for WITRN fans. It is not affiliated with, endorsed by, or sponsored by WITRN
+(维简).
+
+Protocol notes, device behavior, and implementation ideas in this repository
+were informed by the public materials listed below. Please keep their original
+copyright and license notices when redistributing substantial portions of
+those upstream works.
+
+1. gggxbbb/w96p-control
+   https://github.com/gggxbbb/w96p-control
+   MIT License, Copyright (c) 2026 gggxbbb
+   BLE protocol documentation, GATT behavior, and control-flow references.
+
+2. Halcao/witrn-fan-control
+   https://github.com/Halcao/witrn-fan-control
+   Public repository for WITRN W96D NEW CLI/TUI control.
+   Mode-exclusion, retry, and read-back behavior references.
+
+3. WITRN official public documentation
+   https://www.witrn.com
+   Product manuals, public Web Bluetooth control notes, firmware, and OTA guides.
