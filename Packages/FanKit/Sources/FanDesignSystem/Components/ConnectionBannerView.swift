@@ -75,10 +75,10 @@ public struct DeviceStatusPill: View {
             if connectionState.isConnected && isSimulated {
                 Text("演示")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(FanColor.accent)
+                    .foregroundStyle(FanColor.textSecondary)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1.5)
-                    .background(FanColor.accentSoft)
+                    .background(FanColor.elevatedSurface)
                     .clipShape(Capsule())
             }
         }
@@ -98,7 +98,7 @@ public struct DeviceStatusPill: View {
     private var labelText: String {
         switch connectionState {
         case .connected:
-            return deviceName
+            return FanColor.cleanDeviceName(deviceName, isSimulated: isSimulated)
         case .scanning:
             return "搜索中"
         case .connecting:

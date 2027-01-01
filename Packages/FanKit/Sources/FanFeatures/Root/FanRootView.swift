@@ -1,7 +1,9 @@
 import FanDesignSystem
+import FanDomain
 import SwiftUI
 
-/// Root feature container using native SwiftUI `TabView` with adaptive Nordic Ceramic styling.
+/// Root feature container using native SwiftUI `TabView` (iOS 26 Liquid Glass navigation bar)
+/// paired with bespoke `@3x` custom vector template icons.
 public struct FanRootView: View {
     @Bindable var store: FanAppStore
     @Environment(\.scenePhase) private var scenePhase
@@ -10,30 +12,53 @@ public struct FanRootView: View {
         self.store = store
     }
 
+    private var liveBatteryLevel: Double {
+        guard store.connectionState.isConnected,
+              let pct = store.snapshot.effectiveBatteryPercent?.percent
+        else { return 0.72 }
+        return pct / 100.0
+    }
+
     public var body: some View {
-        ZStack(alignment: .top) {
+        ZStack(alignment: .bottom) {
             TabView(selection: $store.selectedTab) {
                 ControlView(store: store)
                     .tabItem {
-                        Label(FanAppStore.AppTab.control.title, systemImage: FanAppStore.AppTab.control.iconName)
+                        Label {
+                            Text(FanAppStore.AppTab.control.title)
+                        } icon: {
+                            FanTabIcon.turbine.templateImage
+                        }
                     }
                     .tag(FanAppStore.AppTab.control)
 
                 NaturalWindView(store: store)
                     .tabItem {
-                        Label(FanAppStore.AppTab.naturalWind.title, systemImage: FanAppStore.AppTab.naturalWind.iconName)
+                        Label {
+                            Text(FanAppStore.AppTab.naturalWind.title)
+                        } icon: {
+                            FanTabIcon.breeze.templateImage
+                        }
                     }
                     .tag(FanAppStore.AppTab.naturalWind)
 
                 PowerView(store: store)
                     .tabItem {
-                        Label(FanAppStore.AppTab.power.title, systemImage: FanAppStore.AppTab.power.iconName)
+                        Label {
+                            Text(FanAppStore.AppTab.power.title)
+                        } icon: {
+                            FanTabIcon.battery(level: liveBatteryLevel).templateImage
+                        }
                     }
                     .tag(FanAppStore.AppTab.power)
 
                 SettingsView(store: store)
                     .tabItem {
-                        Label(FanAppStore.AppTab.settings.title, systemImage: FanAppStore.AppTab.settings.iconName)
+                        Label {
+                            Text(FanAppStore.AppTab.settings.title)
+                        } icon: {
+                            FanTabIcon.tuner.templateImage
+                        }
                     }
                     .tag(FanAppStore.AppTab.settings)
             }
@@ -41,9 +66,9 @@ public struct FanRootView: View {
 
             if let toast = store.activeToast {
                 ToastBannerView(toast: toast)
-                    .padding(.top, 12)
+                    .padding(.bottom, 74)
                     .padding(.horizontal, 20)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                     .zIndex(100)
             }
         }

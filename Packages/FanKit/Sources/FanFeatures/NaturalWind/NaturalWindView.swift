@@ -28,9 +28,9 @@ public struct NaturalWindView: View {
                     libraryAndSyncCard
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, 32)
+                .padding(.top, 10)
             }
+            .contentMargins(.bottom, 28, for: .scrollContent)
             .background(FanColor.canvasBackground.ignoresSafeArea())
             .navigationTitle("自然风")
             #if os(iOS)
@@ -88,20 +88,20 @@ public struct NaturalWindView: View {
                                 ProgressView().controlSize(.mini).tint(FanColor.accent)
                                 Text("同步中")
                                     .font(.caption2.weight(.medium))
-                                    .foregroundStyle(FanColor.accent)
+                                    .foregroundStyle(FanColor.textSecondary)
                             }
                         } else if store.hasUnsavedCurveChanges {
-                            Text("未写入")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(FanColor.warningAmber)
+                            Text("未存入")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(FanColor.textSecondary)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(FanColor.warningAmberBg)
+                                .background(FanColor.elevatedSurface)
                                 .clipShape(Capsule())
                         }
                     }
 
-                    Text("平均风速 \(store.draftCurve.averageIntensity)% · 循环 \(ExpandableDurationControl.formatHumanDuration(store.draftCurve.totalSeconds))")
+                    Text("平均 \(store.draftCurve.averageIntensity)% · 循环 \(ExpandableDurationControl.formatHumanDuration(store.draftCurve.totalSeconds))")
                         .font(.caption)
                         .foregroundStyle(FanColor.textSecondary)
                         .monospacedDigit()
@@ -109,19 +109,43 @@ public struct NaturalWindView: View {
 
                 Spacer()
 
-                Button {
-                    isDrawingEnabled.toggle()
-                    FanHaptics.selection()
-                } label: {
-                    Image(systemName: isDrawingEnabled ? "pencil.tip" : "lock.fill")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(isDrawingEnabled ? FanColor.curveGreen : FanColor.textSecondary)
-                        .frame(width: 36, height: 36)
-                        .background(isDrawingEnabled ? FanColor.connectedGreenBg : FanColor.elevatedSurface)
-                        .clipShape(Circle())
+                HStack(spacing: 6) {
+                    if store.canUndoCurveEdit {
+                        Button("撤销") {
+                            store.undoLastCurveEdit()
+                        }
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(FanColor.textPrimary)
+                        .padding(.horizontal, 10)
+                        .frame(height: 30)
+                        .background(FanColor.elevatedSurface)
+                        .clipShape(Capsule())
+                        .buttonStyle(TactileScaleButtonStyle())
+                    }
+
+                    Button("柔化") {
+                        store.smoothDraftCurve()
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(FanColor.textPrimary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    .background(FanColor.elevatedSurface)
+                    .clipShape(Capsule())
+                    .buttonStyle(TactileScaleButtonStyle())
+
+                    Button(isDrawingEnabled ? "编辑中" : "已锁定") {
+                        isDrawingEnabled.toggle()
+                        FanHaptics.selection()
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(isDrawingEnabled ? FanColor.onInkPrimary : FanColor.textSecondary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    .background(isDrawingEnabled ? FanColor.inkPrimary : FanColor.elevatedSurface)
+                    .clipShape(Capsule())
+                    .buttonStyle(TactileScaleButtonStyle())
                 }
-                .buttonStyle(TactileScaleButtonStyle())
-                .accessibilityLabel(isDrawingEnabled ? "锁定画板" : "开启手绘")
             }
 
             InteractiveCurveCanvas(
@@ -145,7 +169,9 @@ public struct NaturalWindView: View {
                     } label: {
                         HStack(spacing: 6) {
                             if store.isBusy {
-                                ProgressView().tint(.white).controlSize(.small)
+                                ProgressView()
+                                    .tint(isRunning ? FanColor.textPrimary : FanColor.onInkPrimary)
+                                    .controlSize(.small)
                             } else {
                                 Image(systemName: isRunning ? "stop.fill" : "play.fill")
                                     .font(.caption.weight(.bold))
@@ -153,10 +179,10 @@ public struct NaturalWindView: View {
                             Text(isRunning ? "停止试吹" : "开始试吹")
                                 .font(.subheadline.weight(.semibold))
                         }
-                        .foregroundStyle(.white)
+                        .foregroundStyle(isRunning ? FanColor.textPrimary : FanColor.onInkPrimary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
-                        .background(isRunning ? FanColor.dangerRed : FanColor.curveGreen)
+                        .background(isRunning ? FanColor.elevatedSurface : FanColor.inkPrimary)
                         .clipShape(Capsule())
                     }
                     .buttonStyle(TactileScaleButtonStyle())
@@ -214,7 +240,7 @@ public struct NaturalWindView: View {
                 } label: {
                     Label("换一条", systemImage: "shuffle")
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(FanColor.accent)
+                        .foregroundStyle(FanColor.textSecondary)
                 }
                 .buttonStyle(.plain)
             }
@@ -227,10 +253,10 @@ public struct NaturalWindView: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 10) {
                             Image(systemName: preset.icon)
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(isSelected ? FanColor.onInkPrimary : FanColor.curveGreen)
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(isSelected ? FanColor.onInkPrimary : FanColor.textPrimary)
                                 .frame(width: 32, height: 32)
-                                .background(isSelected ? FanColor.onInkPrimary.opacity(0.16) : FanColor.connectedGreenBg)
+                                .background(isSelected ? FanColor.onInkPrimary.opacity(0.15) : FanColor.elevatedSurface)
                                 .clipShape(Circle())
 
                             VStack(alignment: .leading, spacing: 2) {
@@ -239,7 +265,7 @@ public struct NaturalWindView: View {
                                     .foregroundStyle(isSelected ? FanColor.onInkPrimary : FanColor.textPrimary)
                                 Text(preset.subtitle)
                                     .font(.caption2)
-                                    .foregroundStyle(isSelected ? FanColor.onInkPrimary.opacity(0.75) : FanColor.textSecondary)
+                                    .foregroundStyle(isSelected ? FanColor.onInkPrimary.opacity(0.72) : FanColor.textSecondary)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -248,7 +274,7 @@ public struct NaturalWindView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .strokeBorder(FanColor.borderSubtle, lineWidth: isSelected ? 0 : 0.75)
+                                .strokeBorder(isSelected ? Color.clear : FanColor.borderSubtle, lineWidth: 0.65)
                         )
                         .shadow(color: FanColor.cardShadow, radius: 8, y: 4)
                     }
@@ -271,9 +297,9 @@ public struct NaturalWindView: View {
                 HStack(spacing: 12) {
                     Image(systemName: "slider.horizontal.3")
                         .font(.subheadline)
-                        .foregroundStyle(FanColor.accent)
+                        .foregroundStyle(FanColor.textPrimary)
                         .frame(width: 32, height: 32)
-                        .background(FanColor.accentSoft)
+                        .background(FanColor.elevatedSurface)
                         .clipShape(Circle())
 
                     VStack(alignment: .leading, spacing: 2) {
@@ -298,7 +324,6 @@ public struct NaturalWindView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Divider().overlay(FanColor.borderSubtle).padding(.top, 14)
 
-                    // Upper & Lower bounds
                     let minFloor = store.minimumAllowedCurveBound
                     HStack(spacing: 10) {
                         boundStepperCard(
@@ -316,7 +341,7 @@ public struct NaturalWindView: View {
                     if !store.isAlwaysOnBluetoothEnabled {
                         Text("当前停转会自动休眠，最低风速已锁定 ≥ 1% 以防断连。如需 0% 停顿，请在「设置」开启「停转后保持连接」。")
                             .font(.caption)
-                            .foregroundStyle(FanColor.warningAmber)
+                            .foregroundStyle(FanColor.textSecondary)
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
@@ -390,7 +415,7 @@ public struct NaturalWindView: View {
                     store.regenerateCurveFromConfig()
                 }
             }
-            .tint(FanColor.curveGreen)
+            .tint(FanColor.accent)
         }
     }
 
@@ -442,10 +467,10 @@ public struct NaturalWindView: View {
                 } label: {
                     Text("读取风扇当前曲线")
                         .font(.footnote.weight(.medium))
-                        .foregroundStyle(store.connectionState.isConnected ? FanColor.accent : FanColor.textTertiary)
+                        .foregroundStyle(store.connectionState.isConnected ? FanColor.textPrimary : FanColor.textTertiary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 40)
-                        .background(store.connectionState.isConnected ? FanColor.accentSoft : FanColor.elevatedSurface.opacity(0.6))
+                        .background(FanColor.elevatedSurface.opacity(store.connectionState.isConnected ? 1 : 0.55))
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(TactileScaleButtonStyle())
@@ -506,10 +531,10 @@ private struct CurveLibrarySheet: View {
                                 Spacer()
                                 Text("使用")
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(FanColor.accent)
+                                    .foregroundStyle(FanColor.textPrimary)
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 6)
-                                    .background(FanColor.accentSoft)
+                                    .background(FanColor.elevatedSurface)
                                     .clipShape(Capsule())
                             }
                             .padding(.vertical, 4)
@@ -559,7 +584,7 @@ private struct CurveExportSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(FanColor.borderSubtle, lineWidth: 0.75)
+                        .strokeBorder(FanColor.borderSubtle, lineWidth: 0.65)
                 )
 
                 ShareLink(item: jsonText) {
@@ -607,7 +632,7 @@ private struct CurveImportSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(FanColor.borderSubtle, lineWidth: 0.75)
+                            .strokeBorder(FanColor.borderSubtle, lineWidth: 0.65)
                     )
             }
             .padding(20)

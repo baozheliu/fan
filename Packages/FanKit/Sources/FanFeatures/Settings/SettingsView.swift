@@ -4,6 +4,8 @@ import SwiftUI
 
 public struct SettingsView: View {
     @Bindable var store: FanAppStore
+    @State private var isCalibrationExpanded = false
+    @Namespace private var gearDownNamespace
 
     public init(store: FanAppStore) {
         self.store = store
@@ -12,22 +14,22 @@ public struct SettingsView: View {
     public var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 18) {
+                VStack(spacing: 16) {
                     if store.connectionState.isConnected {
                         deviceInfoHeaderCard
                         sleepAndConnectionCard
-                        if store.snapshot.capabilities.supportsSpeedCalibration {
-                            speedCalibrationCard
-                        }
                         hardwareBehaviorCard
+                        if store.snapshot.capabilities.supportsSpeedCalibration {
+                            speedCalibrationDisclosureCard
+                        }
                     }
 
                     appAndDiagnosticsCard
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, 32)
+                .padding(.top, 10)
             }
+            .contentMargins(.bottom, 28, for: .scrollContent)
             .background(FanColor.canvasBackground.ignoresSafeArea())
             .navigationTitle("设置")
             #if os(iOS)
@@ -50,18 +52,30 @@ public struct SettingsView: View {
     // MARK: - Device Identity Summary
 
     private var deviceInfoHeaderCard: some View {
-        HStack(spacing: 14) {
+        let displayName = FanColor.cleanDeviceName(store.snapshot.deviceName, isSimulated: store.snapshot.isSimulated)
+        return HStack(spacing: 14) {
             Image(systemName: "fan")
-                .font(.title2.weight(.light))
+                .font(.title2.weight(.ultraLight))
                 .foregroundStyle(FanColor.textPrimary)
-                .frame(width: 48, height: 48)
+                .frame(width: 46, height: 46)
                 .background(FanColor.elevatedSurface)
                 .clipShape(Circle())
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(store.snapshot.deviceName)
-                    .font(.headline)
-                    .foregroundStyle(FanColor.textPrimary)
+                HStack(spacing: 6) {
+                    Text(displayName)
+                        .font(.headline)
+                        .foregroundStyle(FanColor.textPrimary)
+                    if store.snapshot.isSimulated {
+                        Text("演示设备")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(FanColor.textSecondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(FanColor.elevatedSurface)
+                            .clipShape(Capsule())
+                    }
+                }
 
                 HStack(spacing: 8) {
                     if let fw = store.snapshot.firmwareVersion {
@@ -78,6 +92,16 @@ public struct SettingsView: View {
             }
 
             Spacer()
+
+            if let eff = store.snapshot.effectiveBatteryPercent {
+                Text("\(Int(eff.percent.rounded()))%")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(FanColor.textSecondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(FanColor.elevatedSurface)
+                    .clipShape(Capsule())
+            }
         }
         .fanCard(padding: 16, cornerRadius: 22)
     }
@@ -99,13 +123,13 @@ public struct SettingsView: View {
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(FanColor.textPrimary)
                     Text(store.isAlwaysOnBluetoothEnabled
-                         ? "风扇停转后不会自动关机，可随时用手机唤醒，自然风也可设到 0% 停顿"
-                         : "风扇停转一段时间后自动休眠省电，需要按机身键重新唤醒")
+                         ? "风扇停转后不会自动关机，可随时手机唤醒，自然风支持 0% 停顿"
+                         : "风扇停转一段时间后自动休眠省电，需按机身键重新唤醒")
                         .font(.caption)
                         .foregroundStyle(FanColor.textSecondary)
                 }
             }
-            .tint(FanColor.accent)
+            .tint(FanColor.inkPrimary)
 
             Divider().overlay(FanColor.borderSubtle)
 
@@ -131,101 +155,45 @@ public struct SettingsView: View {
         .fanCard(padding: 18, cornerRadius: 22)
     }
 
-    // MARK: - Gear Speed Calibration
-
-    private var speedCalibrationCard: some View {
-        let gearLabels = ["微风", "柔风", "清风", "强风"]
-        return VStack(alignment: .leading, spacing: 14) {
-            SectionLabelView("自定义各挡风力", badge: store.hasUnsavedCalibrationChanges ? "未保存" : nil)
-
-            Text("按个人喜好调整 1–4 挡的默认风速，需从低到高排列")
-                .font(.caption)
-                .foregroundStyle(FanColor.textSecondary)
-
-            ForEach(0..<4, id: \.self) { idx in
-                let val = idx < store.draftSpeedCalibration.count ? store.draftSpeedCalibration[idx] : 25
-                let color = FanColor.gearAccent(idx + 1)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text("\(idx + 1) 挡")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(FanColor.textPrimary)
-                        Text(gearLabels[idx])
-                            .font(.caption)
-                            .foregroundStyle(FanColor.textSecondary)
-                        Spacer()
-                        Text("\(val)%")
-                            .font(.subheadline.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(color)
-                    }
-
-                    Slider(
-                        value: Binding(
-                            get: { Double(val) },
-                            set: { store.updateDraftCalibration(gearIndex: idx, value: Int($0.rounded())) }
-                        ),
-                        in: 1...100,
-                        step: 1
-                    )
-                    .tint(color)
-                }
-            }
-
-            HStack(spacing: 10) {
-                Button("恢复默认") {
-                    FanHaptics.selection()
-                    store.resetDraftCalibrationToDefaults()
-                }
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(FanColor.textSecondary)
-                .frame(maxWidth: .infinity)
-                .frame(height: 42)
-                .background(FanColor.elevatedSurface)
-                .clipShape(Capsule())
-                .buttonStyle(TactileScaleButtonStyle())
-
-                Button("保存风力") {
-                    Task { await store.saveSpeedCalibration() }
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(FanColor.onInkPrimary)
-                .frame(maxWidth: .infinity)
-                .frame(height: 42)
-                .background(FanColor.inkPrimary)
-                .clipShape(Capsule())
-                .buttonStyle(TactileScaleButtonStyle())
-            }
-        }
-        .fanCard(padding: 18, cornerRadius: 22)
-    }
-
     // MARK: - Hardware Behavior, Eco & Broadcast
 
     private var hardwareBehaviorCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             SectionLabelView("机身偏好")
 
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 Text("机身减挡键作用")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(FanColor.textPrimary)
-                HStack(spacing: 8) {
+
+                HStack(spacing: 4) {
                     ForEach(GearDownMode.allCases, id: \.self) { mode in
                         let isSelected = store.snapshot.gearDownMode == mode
                         Button {
                             Task { await store.setGearDownMode(mode) }
                         } label: {
                             Text(mode == .stepDown ? "逐级降挡" : "一键关机")
-                                .font(.subheadline.weight(.medium))
+                                .font(.footnote.weight(isSelected ? .semibold : .medium))
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 42)
-                                .background(isSelected ? FanColor.inkPrimary : FanColor.elevatedSurface)
-                                .foregroundStyle(isSelected ? FanColor.onInkPrimary : FanColor.textPrimary)
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .frame(height: 36)
+                                .foregroundStyle(isSelected ? FanColor.textPrimary : FanColor.textSecondary)
+                                .background {
+                                    if isSelected {
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .fill(FanColor.cardSurface)
+                                            .shadow(color: FanColor.cardShadow, radius: 4, y: 1)
+                                            .matchedGeometryEffect(id: "gearDownSeg", in: gearDownNamespace)
+                                    }
+                                }
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(TactileScaleButtonStyle())
+                        .buttonStyle(.plain)
                     }
                 }
+                .padding(3)
+                .background(FanColor.elevatedSurface)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .animation(.spring(response: 0.28, dampingFraction: 0.84), value: store.snapshot.gearDownMode)
             }
 
             if store.snapshot.capabilities.supportsEcoMode {
@@ -244,7 +212,7 @@ public struct SettingsView: View {
                             .foregroundStyle(FanColor.textSecondary)
                     }
                 }
-                .tint(FanColor.accent)
+                .tint(FanColor.inkPrimary)
             }
 
             if store.snapshot.capabilities.supportsBleSn {
@@ -263,7 +231,117 @@ public struct SettingsView: View {
                             .foregroundStyle(FanColor.textSecondary)
                     }
                 }
-                .tint(FanColor.accent)
+                .tint(FanColor.inkPrimary)
+            }
+        }
+        .fanCard(padding: 18, cornerRadius: 22)
+    }
+
+    // MARK: - Collapsible Gear Speed Calibration
+
+    private var speedCalibrationDisclosureCard: some View {
+        let gearLabels = ["微风", "柔风", "清风", "强风"]
+        let summaryText = store.draftSpeedCalibration.map { "\($0)%" }.joined(separator: " · ")
+
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                FanHaptics.selection()
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                    isCalibrationExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            Text("自定义各挡风力")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(FanColor.textPrimary)
+                            if store.hasUnsavedCalibrationChanges {
+                                Text("未保存")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(FanColor.textSecondary)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(FanColor.elevatedSurface)
+                                    .clipShape(Capsule())
+                            }
+                        }
+                        Text(summaryText)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(FanColor.textSecondary)
+                    }
+                    Spacer()
+                    Image(systemName: isCalibrationExpanded ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(FanColor.textTertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isCalibrationExpanded {
+                VStack(alignment: .leading, spacing: 14) {
+                    Divider().overlay(FanColor.borderSubtle).padding(.top, 14)
+
+                    Text("调整 1–4 挡的默认风速，需从低到高排列")
+                        .font(.caption)
+                        .foregroundStyle(FanColor.textSecondary)
+
+                    ForEach(0..<4, id: \.self) { idx in
+                        let val = idx < store.draftSpeedCalibration.count ? store.draftSpeedCalibration[idx] : 25
+                        let tone = FanColor.gearAccent(idx + 1)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("\(idx + 1) 挡")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(FanColor.textPrimary)
+                                Text(gearLabels[idx])
+                                    .font(.caption)
+                                    .foregroundStyle(FanColor.textSecondary)
+                                Spacer()
+                                Text("\(val)%")
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(FanColor.textPrimary)
+                            }
+
+                            Slider(
+                                value: Binding(
+                                    get: { Double(val) },
+                                    set: { store.updateDraftCalibration(gearIndex: idx, value: Int($0.rounded())) }
+                                ),
+                                in: 1...100,
+                                step: 1
+                            )
+                            .tint(tone)
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        Button("恢复默认") {
+                            FanHaptics.selection()
+                            store.resetDraftCalibrationToDefaults()
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(FanColor.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 42)
+                        .background(FanColor.elevatedSurface)
+                        .clipShape(Capsule())
+                        .buttonStyle(TactileScaleButtonStyle())
+
+                        Button("保存风力") {
+                            Task { await store.saveSpeedCalibration() }
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(FanColor.onInkPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 42)
+                        .background(FanColor.inkPrimary)
+                        .clipShape(Capsule())
+                        .buttonStyle(TactileScaleButtonStyle())
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .fanCard(padding: 18, cornerRadius: 22)
@@ -297,10 +375,10 @@ public struct SettingsView: View {
                     }
                 }
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(FanColor.accent)
+                .foregroundStyle(FanColor.textPrimary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
-                .background(FanColor.accentSoft)
+                .background(FanColor.elevatedSurface)
                 .clipShape(Capsule())
                 .buttonStyle(TactileScaleButtonStyle())
             }

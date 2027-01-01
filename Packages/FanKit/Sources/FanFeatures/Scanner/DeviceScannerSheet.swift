@@ -147,9 +147,9 @@ public struct DeviceScannerSheet: View {
                             HStack(spacing: 14) {
                                 Image(systemName: "fan")
                                     .font(.title3.weight(.light))
-                                    .foregroundStyle(FanColor.accent)
+                                    .foregroundStyle(FanColor.textPrimary)
                                     .frame(width: 42, height: 42)
-                                    .background(FanColor.accentSoft)
+                                    .background(FanColor.elevatedSurface)
                                     .clipShape(Circle())
 
                                 VStack(alignment: .leading, spacing: 3) {
@@ -194,9 +194,9 @@ public struct DeviceScannerSheet: View {
             HStack(spacing: 14) {
                 Image(systemName: "sparkles")
                     .font(.headline)
-                    .foregroundStyle(FanColor.accent)
+                    .foregroundStyle(FanColor.textPrimary)
                     .frame(width: 42, height: 42)
-                    .background(FanColor.accentSoft)
+                    .background(FanColor.elevatedSurface)
                     .clipShape(Circle())
 
                 VStack(alignment: .leading, spacing: 3) {
@@ -218,10 +218,10 @@ public struct DeviceScannerSheet: View {
                     }
                 }
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(FanColor.accent)
+                .foregroundStyle(FanColor.textPrimary)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
-                .background(FanColor.accentSoft)
+                .background(FanColor.elevatedSurface)
                 .clipShape(Capsule())
                 .buttonStyle(TactileScaleButtonStyle())
             }

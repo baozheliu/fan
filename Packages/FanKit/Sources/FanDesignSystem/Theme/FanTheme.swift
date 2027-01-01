@@ -26,122 +26,131 @@ private extension Color {
     }
 }
 
-// MARK: - Nordic Ceramic & Air Design Tokens
+// MARK: - Pure Monochrome Architectural Design System
+// Warm mineral paper / porcelain in Light Mode; matte obsidian / charcoal in Dark Mode.
+// Zero decorative blues or harsh reds — hierarchy comes strictly from tone, typography, light, and space.
 
 public enum FanColor {
-    /// Warm mineral alabaster in Light Mode; pure matte obsidian charcoal in Dark Mode.
+    /// Warm alabaster paper in Light Mode; matte obsidian in Dark Mode.
     public static let canvasBackground = Color.adaptive(
-        light: (0.961, 0.961, 0.949, 1.0), // #F5F5F2
-        dark:  (0.067, 0.067, 0.075, 1.0)  // #111113
+        light: (0.965, 0.965, 0.957, 1.0), // #F6F6F4
+        dark:  (0.063, 0.063, 0.067, 1.0)  // #101011
     )
 
-    /// Crisp porcelain surface in Light Mode; elevated matte slate in Dark Mode.
+    /// Pure porcelain card surface in Light Mode; elevated matte charcoal in Dark Mode.
     public static let cardSurface = Color.adaptive(
         light: (1.000, 1.000, 1.000, 1.0), // #FFFFFF
-        dark:  (0.110, 0.114, 0.125, 1.0)  // #1C1D20
+        dark:  (0.114, 0.114, 0.122, 1.0)  // #1D1D1F
     )
 
-    /// Soft recessed mist for pills, wells, and tracks.
+    /// Soft recessed stone for tracks, wells, and subtle pills.
     public static let elevatedSurface = Color.adaptive(
-        light: (0.933, 0.933, 0.914, 1.0), // #EEEE E9
-        dark:  (0.157, 0.161, 0.176, 1.0)  // #28292D
+        light: (0.937, 0.937, 0.925, 1.0), // #EFEFEC
+        dark:  (0.169, 0.169, 0.180, 1.0)  // #2B2B2E
     )
 
-    /// Hairline structural border.
+    /// Whisper-quiet neutral hairline border.
     public static let borderSubtle = Color.adaptive(
-        light: (0.086, 0.090, 0.102, 0.065),
-        dark:  (1.000, 1.000, 1.000, 0.085)
+        light: (0.080, 0.080, 0.090, 0.055),
+        dark:  (1.000, 1.000, 1.000, 0.075)
     )
 
-    /// Primary ink for active solid controls and hero numerals.
+    /// Primary ink for active controls, dial arc, waveforms, and inverted surfaces.
     public static let inkPrimary = Color.adaptive(
-        light: (0.098, 0.106, 0.122, 1.0), // #191B1F
-        dark:  (0.957, 0.957, 0.945, 1.0)  // #F4F4F1
+        light: (0.094, 0.094, 0.102, 1.0), // #18181A
+        dark:  (0.957, 0.957, 0.949, 1.0)  // #F4F4F2
     )
 
-    /// Foreground color placed on top of `inkPrimary`.
+    /// High-contrast foreground placed on top of `inkPrimary`.
     public static let onInkPrimary = Color.adaptive(
-        light: (0.988, 0.988, 0.980, 1.0),
-        dark:  (0.086, 0.090, 0.102, 1.0)
+        light: (0.992, 0.992, 0.988, 1.0),
+        dark:  (0.082, 0.082, 0.090, 1.0)
     )
 
-    /// Architectural Nordic Wind Blue — calm, airy, high contrast.
-    public static let accent = Color.adaptive(
-        light: (0.145, 0.435, 0.620, 1.0), // #256F9E
-        dark:  (0.380, 0.675, 0.855, 1.0)  // #61ACDA
-    )
+    /// Primary interactive accent — strictly monochromatic charcoal / warm white (zero light blue).
+    public static let accent = inkPrimary
 
     public static let accentSoft = Color.adaptive(
-        light: (0.145, 0.435, 0.620, 0.11),
-        dark:  (0.380, 0.675, 0.855, 0.16)
+        light: (0.094, 0.094, 0.102, 0.075),
+        dark:  (0.957, 0.957, 0.949, 0.120)
     )
 
-    /// Botanical Sage for Natural Wind & Connected state.
+    /// Subtle muted sage reserved exclusively for tiny 6pt connected/charging indicator dots.
     public static let connectedGreen = Color.adaptive(
-        light: (0.165, 0.545, 0.415, 1.0), // #2A8B6A
-        dark:  (0.335, 0.745, 0.588, 1.0)  // #55BE96
+        light: (0.235, 0.490, 0.396, 1.0), // #3C7D65
+        dark:  (0.408, 0.675, 0.569, 1.0)  // #68AC91
     )
 
     public static let connectedGreenBg = Color.adaptive(
-        light: (0.165, 0.545, 0.415, 0.10),
-        dark:  (0.335, 0.745, 0.588, 0.15)
+        light: (0.235, 0.490, 0.396, 0.09),
+        dark:  (0.408, 0.675, 0.569, 0.14)
     )
 
-    /// Warm Ochre for gentle warnings / standby reminders.
+    /// Quiet neutral-warm stone for subtle advisories (no loud orange).
     public static let warningAmber = Color.adaptive(
-        light: (0.760, 0.480, 0.095, 1.0), // #C27A18
-        dark:  (0.925, 0.675, 0.285, 1.0)  // #ECAC49
+        light: (0.490, 0.415, 0.310, 1.0),
+        dark:  (0.745, 0.665, 0.545, 1.0)
     )
 
     public static let warningAmberBg = Color.adaptive(
-        light: (0.760, 0.480, 0.095, 0.11),
-        dark:  (0.925, 0.675, 0.285, 0.16)
+        light: (0.490, 0.415, 0.310, 0.09),
+        dark:  (0.745, 0.665, 0.545, 0.14)
     )
 
-    /// Braun-inspired Signal Terracotta for Turbo / Destructive alerts.
+    /// Restrained muted clay strictly for critical hardware fault text / destructive confirmation (never dark red fill).
     public static let dangerRed = Color.adaptive(
-        light: (0.835, 0.285, 0.195, 1.0), // #D54932
-        dark:  (0.945, 0.420, 0.325, 1.0)  // #F16B53
+        light: (0.640, 0.295, 0.265, 1.0),
+        dark:  (0.830, 0.470, 0.435, 1.0)
     )
 
     public static let dangerRedBg = Color.adaptive(
-        light: (0.835, 0.285, 0.195, 0.11),
-        dark:  (0.945, 0.420, 0.325, 0.16)
+        light: (0.640, 0.295, 0.265, 0.09),
+        dark:  (0.830, 0.470, 0.435, 0.14)
     )
 
-    /// Sage breeze accent for natural wind waveform.
-    public static let curveGreen = connectedGreen
+    /// Monochromatic architectural graphite for natural wind waveform.
+    public static let curveGreen = inkPrimary
 
-    /// Text hierarchy (>= 4.5:1 WCAG AA in both themes).
+    /// High-contrast monochrome typographic hierarchy (WCAG AAA/AA in both themes).
     public static let textPrimary = Color.adaptive(
-        light: (0.098, 0.106, 0.122, 1.0), // #191B1F
-        dark:  (0.953, 0.953, 0.941, 1.0)  // #F3F3F0
+        light: (0.094, 0.094, 0.102, 1.0), // #18181A
+        dark:  (0.957, 0.957, 0.949, 1.0)  // #F4F4F2
     )
 
     public static let textSecondary = Color.adaptive(
-        light: (0.365, 0.384, 0.416, 1.0), // #5D626A
-        dark:  (0.640, 0.655, 0.685, 1.0)  // #A3A7AF
+        light: (0.392, 0.392, 0.412, 1.0), // #646469
+        dark:  (0.620, 0.620, 0.645, 1.0)  // #9E9EA4
     )
 
     public static let textTertiary = Color.adaptive(
-        light: (0.525, 0.545, 0.576, 1.0), // #868B93
-        dark:  (0.455, 0.470, 0.502, 1.0)  // #747880
+        light: (0.555, 0.555, 0.575, 1.0), // #8E8E93
+        dark:  (0.440, 0.440, 0.465, 1.0)  // #707077
     )
 
-    /// Subtle diffused surface shadow (visible mainly in Light Mode).
+    /// Soft architectural surface shadow.
     public static let cardShadow = Color.adaptive(
-        light: (0.086, 0.090, 0.102, 0.048),
-        dark:  (0.000, 0.000, 0.000, 0.220)
+        light: (0.060, 0.060, 0.070, 0.038),
+        dark:  (0.000, 0.000, 0.000, 0.260)
     )
 
+    /// Pure monochrome tonal steps for 1–4 gear sliders.
     public static func gearAccent(_ gear: Int) -> Color {
         switch gear {
-        case 1: Color.adaptive(light: (0.165, 0.545, 0.415, 1.0), dark: (0.335, 0.745, 0.588, 1.0))
-        case 2: accent
-        case 3: warningAmber
-        case 4: dangerRed
-        default: accent
+        case 1: inkPrimary.opacity(0.48)
+        case 2: inkPrimary.opacity(0.66)
+        case 3: inkPrimary.opacity(0.84)
+        case 4: inkPrimary
+        default: inkPrimary
         }
+    }
+
+    /// Cleans simulated suffix from raw device names for calm UI display.
+    public static func cleanDeviceName(_ raw: String, isSimulated: Bool) -> String {
+        guard isSimulated else { return raw }
+        return raw
+            .replacingOccurrences(of: " (虚拟演示)", with: "")
+            .replacingOccurrences(of: "(虚拟演示)", with: "")
+            .trimmingCharacters(in: .whitespaces)
     }
 }
 
@@ -176,9 +185,9 @@ public struct FanCardModifier: ViewModifier {
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(FanColor.borderSubtle, lineWidth: 0.75)
+                    .strokeBorder(FanColor.borderSubtle, lineWidth: 0.6)
             )
-            .shadow(color: FanColor.cardShadow, radius: 14, x: 0, y: 6)
+            .shadow(color: FanColor.cardShadow, radius: 14, x: 0, y: 5)
     }
 }
 
@@ -192,14 +201,14 @@ public extension View {
 public struct TactileScaleButtonStyle: ButtonStyle {
     let scale: CGFloat
 
-    public init(scale: CGFloat = 0.97) {
+    public init(scale: CGFloat = 0.965) {
         self.scale = scale
     }
 
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? scale : 1.0)
-            .opacity(configuration.isPressed ? 0.88 : 1.0)
+            .opacity(configuration.isPressed ? 0.90 : 1.0)
             .animation(.spring(response: 0.22, dampingFraction: 0.78), value: configuration.isPressed)
     }
 }

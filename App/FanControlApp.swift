@@ -39,6 +39,20 @@ struct FanControlApp: App {
     var body: some Scene {
         WindowGroup {
             FanRootView(store: store)
+                #if DEBUG
+                .task {
+                    if ProcessInfo.processInfo.arguments.contains("--demo-preview") {
+                        await store.switchToSimulatedModeAndConnect()
+                        if ProcessInfo.processInfo.arguments.contains("--tab-wind") {
+                            store.selectedTab = .naturalWind
+                        } else if ProcessInfo.processInfo.arguments.contains("--tab-power") {
+                            store.selectedTab = .power
+                        } else if ProcessInfo.processInfo.arguments.contains("--tab-settings") {
+                            store.selectedTab = .settings
+                        }
+                    }
+                }
+                #endif
         }
     }
 }

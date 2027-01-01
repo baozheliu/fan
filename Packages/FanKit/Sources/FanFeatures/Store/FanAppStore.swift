@@ -61,6 +61,9 @@ public final class FanAppStore {
     public private(set) var lockedNaturalWindIndex: Int?
     public var curveGeneratorConfig: WindCurveGeneratorConfig = WindCurvePresetStyle.balanced.defaultConfig
     public private(set) var savedCurves: [SavedWindCurve] = []
+    private var curveUndoStack: [NaturalWindCurve] = []
+
+    public var canUndoCurveEdit: Bool { !curveUndoStack.isEmpty }
 
     // Speed calibration isolated draft
     public var draftSpeedCalibration: [Int] = [25, 40, 60, 100]
@@ -187,7 +190,8 @@ public final class FanAppStore {
             preferencesStore.saveLastConnectedDeviceName(device.name)
         }
         FanHaptics.notify(.success)
-        showToast("已连接 \(device.name)", style: .success)
+        let displayName = FanColor.cleanDeviceName(device.name, isSimulated: device.isSimulated)
+        showToast("已连接 \(displayName)", style: .success)
     }
 
     public func reconnectLastDevice() async {
@@ -506,9 +510,54 @@ public final class FanAppStore {
         snapshot.shutdownDelaySeconds == 0
     }
 
+    private func pushCurveUndoSnapshot() {
+        if curveUndoStack.last != draftCurve {
+            curveUndoStack.append(draftCurve)
+            if curveUndoStack.count > 16 {
+                curveUndoStack.removeFirst()
+            }
+        }
+    }
+
+    public func undoLastCurveEdit() {
+        guard let previous = curveUndoStack.popLast() else { return }
+        FanHaptics.selection()
+        draftCurve = previous
+        hasUnsavedCurveChanges = true
+        phaseTracker.reset()
+        lockedNaturalWindIndex = nil
+        scheduleRealtimeCurveSync(delay: .milliseconds(60))
+    }
+
+    /// Applies a gentle cyclic smoothing pass to polish freehand strokes into a natural breeze.
+    public func smoothDraftCurve() {
+        let src = draftCurve.points
+        guard src.count >= 4 else { return }
+        pushCurveUndoSnapshot()
+        let floor = minimumAllowedCurveBound
+        let ceiling = max(floor, curveGeneratorConfig.upperBound)
+        let n = src.count
+        var smoothed = src
+        for i in 0..<n {
+            let prev = src[(i - 1 + n) % n]
+            let curr = src[i]
+            let next = src[(i + 1) % n]
+            let avg = Int((Double(prev) * 0.25 + Double(curr) * 0.50 + Double(next) * 0.25).rounded())
+            smoothed[i] = max(floor, min(ceiling, avg))
+        }
+        FanHaptics.selection()
+        draftCurve = NaturalWindCurve(points: smoothed, totalSeconds: draftCurve.totalSeconds)
+        hasUnsavedCurveChanges = true
+        phaseTracker.reset()
+        lockedNaturalWindIndex = nil
+        scheduleRealtimeCurveSync(delay: .milliseconds(80))
+        showToast("已柔化风速曲线", style: .info)
+    }
+
     public func applyHandDrawnPoints(_ points: [Int]) {
         realtimeCurveSyncTask?.cancel()
         flashPersistCurveTask?.cancel()
+        pushCurveUndoSnapshot()
         let floor = minimumAllowedCurveBound
         let safePoints = points.map { max(floor, min(100, $0)) }
         draftCurve = NaturalWindCurve(points: safePoints, totalSeconds: draftCurve.totalSeconds)
@@ -520,6 +569,7 @@ public final class FanAppStore {
 
     public func regenerateCurveFromConfig() {
         FanHaptics.selection()
+        pushCurveUndoSnapshot()
         let floor = minimumAllowedCurveBound
         if curveGeneratorConfig.lowerBound < floor {
             curveGeneratorConfig.lowerBound = floor

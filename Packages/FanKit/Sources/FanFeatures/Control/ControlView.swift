@@ -10,6 +10,7 @@ public struct ControlView: View {
     @State private var isTimerSheetPresented = false
     @State private var isTurboSheetPresented = false
     @State private var lastNonZeroSpeed: Int = 35
+    @State private var scrubbedGear: Int?
 
     public init(store: FanAppStore) {
         self.store = store
@@ -18,13 +19,13 @@ public struct ControlView: View {
     public var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 22) {
+                VStack(spacing: 20) {
                     if store.connectionState.isConnected {
                         heroWindStage
-                        gearStrip
+                        scrubbableGearStrip
                         quickModeGrid
                         if !store.selectedMetrics.isEmpty {
-                            liveMetricsCard
+                            compactMetricsStrip
                         }
                     } else if case .connecting(let deviceName, let stage) = store.connectionState {
                         connectingView(deviceName: deviceName, stage: stage)
@@ -33,9 +34,9 @@ public struct ControlView: View {
                     }
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, 32)
+                .padding(.top, 10)
             }
+            .contentMargins(.bottom, 28, for: .scrollContent)
             .background(FanColor.canvasBackground.ignoresSafeArea())
             .navigationTitle(store.connectionState.isConnected ? "风力" : "风扇")
             #if os(iOS)
@@ -74,7 +75,7 @@ public struct ControlView: View {
         }
     }
 
-    // MARK: - Hero Wind Stage (Floats directly on the ceramic canvas)
+    // MARK: - Hero Wind Stage
 
     private var heroWindStage: some View {
         VStack(spacing: 14) {
@@ -101,13 +102,13 @@ public struct ControlView: View {
                     }
                 }
             )
-            .padding(.top, 4)
+            .padding(.top, 2)
 
             if store.snapshot.speedPercent == 0 && store.snapshot.shutdownDelaySeconds > 0 {
                 HStack(spacing: 8) {
                     Image(systemName: "moon.zzz")
                         .font(.caption)
-                        .foregroundStyle(FanColor.warningAmber)
+                        .foregroundStyle(FanColor.textSecondary)
                     Text("停转 \(ExpandableDurationControl.formatHumanDuration(store.snapshot.shutdownDelaySeconds)) 后自动休眠")
                         .font(.caption)
                         .foregroundStyle(FanColor.textSecondary)
@@ -117,10 +118,10 @@ public struct ControlView: View {
                         Task { await store.setShutdownDelay(0) }
                     }
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(FanColor.accent)
+                    .foregroundStyle(FanColor.textPrimary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(FanColor.accentSoft)
+                    .background(FanColor.elevatedSurface)
                     .clipShape(Capsule())
                     .buttonStyle(TactileScaleButtonStyle())
                 }
@@ -129,8 +130,9 @@ public struct ControlView: View {
                 .background(FanColor.cardSurface)
                 .clipShape(Capsule())
                 .overlay(
-                    Capsule().strokeBorder(FanColor.warningAmber.opacity(0.25), lineWidth: 0.75)
+                    Capsule().strokeBorder(FanColor.borderSubtle, lineWidth: 0.6)
                 )
+                .shadow(color: FanColor.cardShadow, radius: 8, y: 3)
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
@@ -146,7 +148,7 @@ public struct ControlView: View {
             if store.snapshot.turboRemainingSeconds > 0 {
                 return "极速 · 剩 \(store.snapshot.turboRemainingSeconds) 秒"
             }
-            return "极速模式"
+            return "极速风"
         }
         if store.snapshot.isNaturalWindOn {
             return "自然风"
@@ -158,67 +160,87 @@ public struct ControlView: View {
     }
 
     private var heroSubtitle: String {
-        if store.snapshot.isNaturalWindOn {
-            return "风速随曲线柔和起伏"
-        }
         if store.snapshot.isTurboOn {
-            return "满载送风中"
+            return "轻点暂停 · 满载运行中"
         }
-        return "滑动表盘调速"
+        return "轻点暂停 · 滑动调速"
     }
 
-    // MARK: - Tactile Sliding Gear Strip
+    // MARK: - Horizontally Scrubbable & Tappable Tactile Gear Strip
 
-    private var gearStrip: some View {
-        HStack(spacing: 4) {
-            ForEach(0...4, id: \.self) { gear in
-                let isSelected = !store.snapshot.isTurboOn
-                    && !store.snapshot.isNaturalWindOn
-                    && store.snapshot.gear == gear
+    private var scrubbableGearStrip: some View {
+        let activeGear: Int? = {
+            if let scrubbedGear { return scrubbedGear }
+            if store.snapshot.isTurboOn || store.snapshot.isNaturalWindOn { return nil }
+            return store.snapshot.gear
+        }()
 
-                Button {
-                    Task { await store.setGear(gear) }
-                } label: {
-                    VStack(spacing: 1) {
-                        Text(gear == 0 ? "关" : "\(gear)")
-                            .font(.system(size: 16, weight: isSelected ? .semibold : .medium, design: .rounded))
-                        if gear > 0 && gear <= store.snapshot.speedCalibration.count {
-                            Text("\(store.snapshot.speedCalibration[gear - 1])%")
-                                .font(.system(size: 10, weight: .medium).monospacedDigit())
-                                .opacity(isSelected ? 0.78 : 0.45)
+        return GeometryReader { geo in
+            let innerWidth = max(1, geo.size.width - 10)
+            HStack(spacing: 4) {
+                ForEach(0...4, id: \.self) { gear in
+                    let isSelected = activeGear == gear
+
+                    Button {
+                        Task { await store.setGear(gear) }
+                    } label: {
+                        VStack(spacing: 1) {
+                            Text(gear == 0 ? "关" : "\(gear)")
+                                .font(.system(size: 15, weight: isSelected ? .semibold : .medium, design: .rounded))
+                            if gear > 0 && gear <= store.snapshot.speedCalibration.count {
+                                Text("\(store.snapshot.speedCalibration[gear - 1])%")
+                                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                                    .opacity(isSelected ? 0.72 : 0.42)
+                            }
                         }
-                    }
-                    .foregroundStyle(isSelected ? FanColor.onInkPrimary : FanColor.textPrimary)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
-                    .background {
-                        if isSelected {
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(FanColor.inkPrimary)
-                                .matchedGeometryEffect(id: "activeGear", in: gearNamespace)
+                        .foregroundStyle(isSelected ? FanColor.onInkPrimary : FanColor.textPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .background {
+                            if isSelected {
+                                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                    .fill(FanColor.inkPrimary)
+                                    .matchedGeometryEffect(id: "activeGear", in: gearNamespace)
+                            }
                         }
+                        .contentShape(Rectangle())
                     }
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(gear == 0 ? "关闭风扇" : "\(gear) 挡")
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(gear == 0 ? "关闭风扇" : "\(gear) 挡")
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
+            .padding(5)
+            .background(FanColor.cardSurface)
+            .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 17, style: .continuous)
+                    .strokeBorder(FanColor.borderSubtle, lineWidth: 0.6)
+            )
+            .shadow(color: FanColor.cardShadow, radius: 12, y: 5)
+            .gesture(
+                DragGesture(minimumDistance: 10)
+                    .onChanged { value in
+                        let clampedX = min(max(value.location.x - 5, 0), innerWidth - 0.1)
+                        let idx = min(4, max(0, Int((clampedX / innerWidth) * 5.0)))
+                        if scrubbedGear != idx {
+                            scrubbedGear = idx
+                            FanHaptics.selection()
+                        }
+                    }
+                    .onEnded { _ in
+                        if let target = scrubbedGear {
+                            scrubbedGear = nil
+                            Task { await store.setGear(target) }
+                        }
+                    }
+            )
         }
-        .padding(5)
-        .background(FanColor.cardSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(FanColor.borderSubtle, lineWidth: 0.75)
-        )
-        .shadow(color: FanColor.cardShadow, radius: 12, y: 5)
-        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: store.snapshot.gear)
-        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: store.snapshot.isNaturalWindOn)
-        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: store.snapshot.isTurboOn)
+        .frame(height: 58)
+        .animation(.spring(response: 0.26, dampingFraction: 0.82), value: activeGear)
     }
 
-    // MARK: - Quick Mode 2x2 Tactile Grid
+    // MARK: - Quick Mode 2x2 Pure Monochrome Grid (No Dark Red / No Colored Outlines)
 
     private var quickModeGrid: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
@@ -227,8 +249,7 @@ public struct ControlView: View {
                     icon: "wind",
                     title: "自然风",
                     detail: store.snapshot.isNaturalWindOn ? "柔和起伏中" : "已关闭",
-                    isActive: store.snapshot.isNaturalWindOn,
-                    activeColor: FanColor.curveGreen
+                    isActive: store.snapshot.isNaturalWindOn
                 ) {
                     Task { await store.setNaturalWind(!store.snapshot.isNaturalWindOn) }
                 }
@@ -236,12 +257,11 @@ public struct ControlView: View {
 
             if store.snapshot.capabilities.supportsTurbo {
                 modeTile(
-                    icon: "flame.fill",
+                    icon: "bolt.fill",
                     title: "极速风",
                     detail: turboTileDetail,
                     isActive: store.snapshot.isTurboOn,
-                    activeColor: FanColor.dangerRed,
-                    trailingIcon: store.snapshot.capabilities.turboTimeMaxSeconds > 0 ? "slider.horizontal.3" : nil,
+                    trailingPillText: store.snapshot.capabilities.turboTimeMaxSeconds > 0 ? "\(store.snapshot.turboDurationSeconds)s" : nil,
                     onTrailingTap: store.snapshot.capabilities.turboTimeMaxSeconds > 0 ? {
                         FanHaptics.selection()
                         isTurboSheetPresented = true
@@ -259,8 +279,7 @@ public struct ControlView: View {
                     detail: timerActive
                         ? "剩 \(ExpandableDurationControl.formatHumanDuration(store.snapshot.timerRemainingSeconds))"
                         : "未开启",
-                    isActive: timerActive,
-                    activeColor: FanColor.accent
+                    isActive: timerActive
                 ) {
                     FanHaptics.selection()
                     isTimerSheetPresented = true
@@ -269,14 +288,14 @@ public struct ControlView: View {
 
             if store.snapshot.capabilities.supportsLight {
                 let isNightDimmed = !store.snapshot.isLightOn
+                let active = store.snapshot.capabilities.supportsNightMode ? isNightDimmed : store.snapshot.isLightOn
                 modeTile(
                     icon: isNightDimmed ? "moon.fill" : "sun.max",
                     title: store.snapshot.capabilities.supportsNightMode ? "夜间熄灯" : "机身灯光",
                     detail: store.snapshot.capabilities.supportsNightMode
                         ? (isNightDimmed ? "已熄灯" : "正常亮起")
                         : (store.snapshot.isLightOn ? "已开启" : "已关闭"),
-                    isActive: store.snapshot.capabilities.supportsNightMode ? isNightDimmed : store.snapshot.isLightOn,
-                    activeColor: FanColor.warningAmber
+                    isActive: active
                 ) {
                     Task { await store.setLight(!store.snapshot.isLightOn) }
                 }
@@ -291,7 +310,7 @@ public struct ControlView: View {
             }
             return "满载运行中"
         }
-        return "单次 \(store.snapshot.turboDurationSeconds) 秒"
+        return "短时满载送风"
     }
 
     private func modeTile(
@@ -299,107 +318,115 @@ public struct ControlView: View {
         title: String,
         detail: String,
         isActive: Bool,
-        activeColor: Color,
-        trailingIcon: String? = nil,
+        trailingPillText: String? = nil,
         onTrailingTap: (() -> Void)? = nil,
         action: @escaping () -> Void
     ) -> some View {
         ZStack(alignment: .topTrailing) {
             Button(action: action) {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         Image(systemName: icon)
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(isActive ? activeColor : FanColor.textSecondary)
-                            .frame(width: 36, height: 36)
-                            .background(isActive ? activeColor.opacity(0.14) : FanColor.elevatedSurface)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(isActive ? FanColor.onInkPrimary : FanColor.textPrimary)
+                            .frame(width: 34, height: 34)
+                            .background(isActive ? FanColor.onInkPrimary.opacity(0.14) : FanColor.elevatedSurface)
                             .clipShape(Circle())
+
                         Spacer()
+
+                        if isActive && trailingPillText == nil {
+                            Circle()
+                                .fill(FanColor.onInkPrimary.opacity(0.85))
+                                .frame(width: 5, height: 5)
+                                .padding(.trailing, 2)
+                        }
                     }
 
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(title)
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(FanColor.textPrimary)
+                            .foregroundStyle(isActive ? FanColor.onInkPrimary : FanColor.textPrimary)
                         Text(detail)
                             .font(.caption)
-                            .foregroundStyle(isActive ? activeColor : FanColor.textSecondary)
+                            .foregroundStyle(isActive ? FanColor.onInkPrimary.opacity(0.72) : FanColor.textSecondary)
                             .lineLimit(1)
                             .monospacedDigit()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
-                .background(FanColor.cardSurface)
+                .padding(15)
+                .background(isActive ? FanColor.inkPrimary : FanColor.cardSurface)
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .strokeBorder(isActive ? activeColor.opacity(0.45) : FanColor.borderSubtle, lineWidth: isActive ? 1.2 : 0.75)
+                        .strokeBorder(isActive ? Color.clear : FanColor.borderSubtle, lineWidth: 0.6)
                 )
-                .shadow(color: FanColor.cardShadow, radius: 10, y: 4)
+                .shadow(color: FanColor.cardShadow, radius: isActive ? 14 : 10, y: isActive ? 6 : 4)
             }
             .buttonStyle(TactileScaleButtonStyle())
+            .animation(.spring(response: 0.28, dampingFraction: 0.82), value: isActive)
             .accessibilityLabel("\(title)，\(detail)")
 
-            if let trailingIcon, let onTrailingTap {
+            if let trailingPillText, let onTrailingTap {
                 Button(action: onTrailingTap) {
-                    Image(systemName: trailingIcon)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(FanColor.textTertiary)
-                        .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
+                    Text(trailingPillText)
+                        .font(.system(size: 11, weight: .medium, design: .rounded).monospacedDigit())
+                        .foregroundStyle(isActive ? FanColor.onInkPrimary.opacity(0.82) : FanColor.textSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(isActive ? FanColor.onInkPrimary.opacity(0.14) : FanColor.elevatedSurface)
+                        .clipShape(Capsule())
                 }
-                .buttonStyle(.plain)
-                .padding(6)
-                .accessibilityLabel("设置\(title)时长")
+                .buttonStyle(TactileScaleButtonStyle())
+                .padding(12)
+                .accessibilityLabel("设置\(title)时长，当前 \(trailingPillText)")
             }
         }
     }
 
-    // MARK: - Glanceable Live Metrics Strip
+    // MARK: - Compact Single-Row Live Metrics Bar (Fits cleanly in one viewport!)
 
-    private var liveMetricsCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("实时状态")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(FanColor.textSecondary)
-                Spacer()
-                Button("自定义") {
-                    FanHaptics.selection()
-                    isMetricPickerPresented = true
-                }
-                .font(.caption.weight(.medium))
-                .foregroundStyle(FanColor.accent)
-                .buttonStyle(.plain)
-            }
-
-            LazyVGrid(
-                columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
-                spacing: 12
-            ) {
-                ForEach(store.selectedMetrics) { metric in
+    private var compactMetricsStrip: some View {
+        Button {
+            FanHaptics.selection()
+            isMetricPickerPresented = true
+        } label: {
+            HStack(spacing: 0) {
+                ForEach(Array(store.selectedMetrics.enumerated()), id: \.element.id) { index, metric in
                     let pair = store.snapshot.formattedMetric(metric)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(pair.title)
-                            .font(.caption)
-                            .foregroundStyle(FanColor.textSecondary)
-                            .lineLimit(1)
+                    if index > 0 {
+                        Rectangle()
+                            .fill(FanColor.borderSubtle)
+                            .frame(width: 0.75, height: 24)
+                    }
+                    VStack(spacing: 3) {
                         Text(pair.value)
-                            .font(.system(size: 18, weight: .semibold, design: .rounded).monospacedDigit())
+                            .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
                             .foregroundStyle(FanColor.textPrimary)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                            .minimumScaleFactor(0.75)
+                        Text(pair.title)
+                            .font(.system(size: 10))
+                            .foregroundStyle(FanColor.textTertiary)
+                            .lineLimit(1)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .background(FanColor.elevatedSurface.opacity(0.65))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 4)
                 }
             }
+            .padding(.vertical, 13)
+            .padding(.horizontal, 10)
+            .background(FanColor.cardSurface)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(FanColor.borderSubtle, lineWidth: 0.6)
+            )
+            .shadow(color: FanColor.cardShadow, radius: 10, y: 4)
         }
-        .fanCard(padding: 18, cornerRadius: 22)
+        .buttonStyle(TactileScaleButtonStyle(scale: 0.985))
+        .accessibilityLabel("实时状态，轻点自定义显示项目")
     }
 
     // MARK: - Disconnected & Connecting Minimal States
@@ -411,10 +438,10 @@ public struct ControlView: View {
             ZStack {
                 Circle()
                     .fill(FanColor.cardSurface)
-                    .frame(width: 140, height: 140)
-                    .shadow(color: FanColor.cardShadow, radius: 20, y: 10)
+                    .frame(width: 142, height: 142)
+                    .shadow(color: FanColor.cardShadow, radius: 22, y: 10)
                     .overlay(
-                        Circle().strokeBorder(FanColor.borderSubtle, lineWidth: 0.75)
+                        Circle().strokeBorder(FanColor.borderSubtle, lineWidth: 0.6)
                     )
 
                 Circle()
@@ -422,8 +449,8 @@ public struct ControlView: View {
                     .frame(width: 112, height: 112)
 
                 Image(systemName: "fan")
-                    .font(.system(size: 44, weight: .light))
-                    .foregroundStyle(FanColor.textSecondary)
+                    .font(.system(size: 42, weight: .ultraLight))
+                    .foregroundStyle(FanColor.textPrimary)
             }
 
             VStack(spacing: 8) {
@@ -466,7 +493,7 @@ public struct ControlView: View {
                             .background(FanColor.cardSurface)
                             .clipShape(Capsule())
                             .overlay(
-                                Capsule().strokeBorder(FanColor.borderSubtle, lineWidth: 0.75)
+                                Capsule().strokeBorder(FanColor.borderSubtle, lineWidth: 0.6)
                             )
                     }
                     .buttonStyle(TactileScaleButtonStyle())
@@ -490,7 +517,8 @@ public struct ControlView: View {
     }
 
     private func connectingView(deviceName: String, stage: String) -> some View {
-        VStack(spacing: 24) {
+        let displayName = FanColor.cleanDeviceName(deviceName, isSimulated: deviceName.contains("虚拟"))
+        return VStack(spacing: 24) {
             Spacer().frame(height: 56)
 
             ZStack {
@@ -499,22 +527,22 @@ public struct ControlView: View {
                     .frame(width: 128, height: 128)
                     .shadow(color: FanColor.cardShadow, radius: 18, y: 8)
                 Circle()
-                    .stroke(FanColor.accent.opacity(0.28), lineWidth: 1.5)
+                    .stroke(FanColor.borderSubtle, lineWidth: 1.5)
                     .frame(width: 146, height: 146)
                 Image(systemName: "dot.radiowaves.left.and.right")
-                    .font(.system(size: 36, weight: .regular))
-                    .foregroundStyle(FanColor.accent)
+                    .font(.system(size: 34, weight: .light))
+                    .foregroundStyle(FanColor.inkPrimary)
                     .symbolEffect(.variableColor.iterative)
             }
 
             VStack(spacing: 6) {
-                Text("正在连接 \(deviceName)")
+                Text("正在连接 \(displayName)")
                     .font(.headline)
                     .foregroundStyle(FanColor.textPrimary)
                 HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(FanColor.accent)
+                        .tint(FanColor.inkPrimary)
                     Text(stage)
                         .font(.subheadline)
                         .foregroundStyle(FanColor.textSecondary)
@@ -531,7 +559,7 @@ public struct ControlView: View {
             .padding(.vertical, 10)
             .background(FanColor.cardSurface)
             .clipShape(Capsule())
-            .overlay(Capsule().strokeBorder(FanColor.borderSubtle, lineWidth: 0.75))
+            .overlay(Capsule().strokeBorder(FanColor.borderSubtle, lineWidth: 0.6))
             .buttonStyle(TactileScaleButtonStyle())
 
             Spacer().frame(height: 60)
@@ -587,7 +615,7 @@ private struct TimerPickerSheet: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .strokeBorder(FanColor.borderSubtle, lineWidth: isSelected ? 0 : 0.75)
+                                        .strokeBorder(FanColor.borderSubtle, lineWidth: isSelected ? 0 : 0.6)
                                 )
                         }
                         .buttonStyle(TactileScaleButtonStyle())
@@ -601,7 +629,7 @@ private struct TimerPickerSheet: View {
                             Task { await store.setTimerSeconds(Int(minutes) * 60) }
                         }
                     }
-                    .tint(FanColor.accent)
+                    .tint(FanColor.inkPrimary)
 
                     HStack {
                         Text("0 分")
@@ -650,7 +678,7 @@ private struct TurboDurationSheet: View {
                 VStack(spacing: 4) {
                     Text("\(Int(seconds.rounded())) 秒")
                         .font(.system(size: 32, weight: .light, design: .rounded).monospacedDigit())
-                        .foregroundStyle(FanColor.dangerRed)
+                        .foregroundStyle(FanColor.textPrimary)
                     Text("单次开启极速风后的持续时间")
                         .font(.caption)
                         .foregroundStyle(FanColor.textSecondary)
@@ -669,9 +697,13 @@ private struct TurboDurationSheet: View {
                                 .font(.subheadline.weight(.medium).monospacedDigit())
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 44)
-                                .background(isSelected ? FanColor.dangerRed : FanColor.cardSurface)
-                                .foregroundStyle(isSelected ? .white : FanColor.textPrimary)
+                                .background(isSelected ? FanColor.inkPrimary : FanColor.cardSurface)
+                                .foregroundStyle(isSelected ? FanColor.onInkPrimary : FanColor.textPrimary)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(FanColor.borderSubtle, lineWidth: isSelected ? 0 : 0.6)
+                                )
                         }
                         .buttonStyle(TactileScaleButtonStyle())
                     }
@@ -683,7 +715,7 @@ private struct TurboDurationSheet: View {
                         Task { await store.setTurboDuration(Int(seconds.rounded())) }
                     }
                 }
-                .tint(FanColor.dangerRed)
+                .tint(FanColor.inkPrimary)
 
                 Spacer()
             }
@@ -729,7 +761,7 @@ private struct MetricPickerSheet: View {
                                     if isSelected {
                                         Image(systemName: "checkmark")
                                             .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(FanColor.accent)
+                                            .foregroundStyle(FanColor.inkPrimary)
                                     }
                                 }
                             }

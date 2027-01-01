@@ -31,9 +31,9 @@ public struct PowerView: View {
                     }
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, 32)
+                .padding(.top, 10)
             }
+            .contentMargins(.bottom, 28, for: .scrollContent)
             .refreshable {
                 if store.connectionState.isConnected {
                     await store.refreshAll()
@@ -122,9 +122,7 @@ public struct PowerView: View {
         let chargeState = store.snapshot.powerStatus?.chargeState
         let fillColor: Color = {
             if chargeState == .charging { return FanColor.connectedGreen }
-            if pct <= 20 { return FanColor.dangerRed }
-            if pct <= 40 { return FanColor.warningAmber }
-            return FanColor.connectedGreen
+            return FanColor.inkPrimary
         }()
 
         return VStack(alignment: .leading, spacing: 18) {
@@ -161,33 +159,41 @@ public struct PowerView: View {
                 .clipShape(Capsule())
             }
 
-            // Sculpted physical-inspired battery pill bar
-            HStack(spacing: 4) {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(FanColor.elevatedSurface)
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(fillColor)
-                            .frame(width: max(12, geo.size.width * min(1, max(0, pct / 100.0))))
-                            .animation(.spring(response: 0.4, dampingFraction: 0.85), value: pct)
+            // Flagship precision battery bar with subtle quarter benchmarks
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(FanColor.elevatedSurface)
+
+                    Capsule()
+                        .fill(fillColor)
+                        .frame(width: max(14, geo.size.width * min(1, max(0, pct / 100.0))))
+                        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: pct)
+
+                    // Subtle quarter benchmark ticks for instant visual proportion
+                    HStack(spacing: 0) {
+                        ForEach(1..<4, id: \.self) { _ in
+                            Spacer()
+                            Rectangle()
+                                .fill(FanColor.cardSurface.opacity(0.45))
+                                .frame(width: 1, height: 18)
+                        }
+                        Spacer()
                     }
                 }
-                .frame(height: 22)
-
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(FanColor.textTertiary.opacity(0.35))
-                    .frame(width: 4, height: 10)
             }
+            .frame(height: 18)
 
             HStack {
                 Text(effective?.sourceLabel ?? "等待设备回传")
                     .font(.caption)
                     .foregroundStyle(FanColor.textTertiary)
                 Spacer()
-                Text("下拉可刷新")
-                    .font(.caption)
-                    .foregroundStyle(FanColor.textTertiary)
+                if let bat = store.snapshot.battery {
+                    Text(String(format: "%.2f V · %d mA", bat.voltageV, bat.absoluteCurrentMa))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(FanColor.textTertiary)
+                }
             }
         }
         .fanCard(padding: 20, cornerRadius: 24)
@@ -198,7 +204,6 @@ public struct PowerView: View {
             return "正在为内置电池充电"
         }
         if let battery = store.snapshot.battery,
-           store.snapshot.powerStatus?.chargeState == .discharging,
            let minutes = BatteryEstimator.estimatedRuntimeMinutes(
                remainingMwh: battery.remainingMwh,
                voltageMv: battery.voltageMv,
@@ -212,58 +217,65 @@ public struct PowerView: View {
             }
             return "预计还可用约 \(m) 分钟"
         }
-        return store.snapshot.speedPercent == 0 ? "当前处于静默待机" : "正在估算剩余续航"
+        return store.snapshot.speedPercent == 0 ? "当前处于静默待机" : "供电运行正常"
     }
 
     private func humanChargeState(_ state: ChargeState?) -> String {
         switch state {
         case .charging: "充电中"
         case .discharging: "使用中"
-        case .idle: "待机"
-        default: "待机"
+        case .idle: store.snapshot.speedPercent > 0 ? "运行中" : "待机"
+        default: store.snapshot.speedPercent > 0 ? "运行中" : "待机"
         }
     }
 
-    // MARK: - 3 Glanceable Key Metrics
+    // MARK: - Unified Architectural 3-Column Metrics Bar
 
     private var glanceMetricsRow: some View {
         let bat = store.snapshot.battery
-        return HStack(spacing: 10) {
-            glanceTile(
+        return HStack(spacing: 0) {
+            glanceColumn(
                 title: "当前功耗",
                 value: bat.map { String(format: "%.2f W", $0.powerW) } ?? "--"
             )
-            glanceTile(
+            Rectangle()
+                .fill(FanColor.borderSubtle)
+                .frame(width: 0.75, height: 28)
+            glanceColumn(
                 title: "电池电压",
                 value: bat.map { String(format: "%.2f V", $0.voltageV) } ?? "--"
             )
-            glanceTile(
+            Rectangle()
+                .fill(FanColor.borderSubtle)
+                .frame(width: 0.75, height: 28)
+            glanceColumn(
                 title: "剩余能量",
                 value: formatWhShort(bat?.remainingMwh)
             )
         }
+        .padding(.vertical, 16)
+        .padding(.horizontal, 8)
+        .background(FanColor.cardSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(FanColor.borderSubtle, lineWidth: 0.6)
+        )
+        .shadow(color: FanColor.cardShadow, radius: 12, y: 5)
     }
 
-    private func glanceTile(title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(FanColor.textSecondary)
+    private func glanceColumn(title: String, value: String) -> some View {
+        VStack(spacing: 4) {
             Text(value)
                 .font(.system(size: 16, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(FanColor.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(FanColor.textSecondary)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(FanColor.cardSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(FanColor.borderSubtle, lineWidth: 0.75)
-        )
-        .shadow(color: FanColor.cardShadow, radius: 8, y: 4)
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Detailed Telemetry (Progressive Disclosure)
@@ -283,9 +295,9 @@ public struct PowerView: View {
                 HStack(spacing: 12) {
                     Image(systemName: "waveform.path.ecg")
                         .font(.subheadline)
-                        .foregroundStyle(FanColor.accent)
+                        .foregroundStyle(FanColor.textPrimary)
                         .frame(width: 32, height: 32)
-                        .background(FanColor.accentSoft)
+                        .background(FanColor.elevatedSurface)
                         .clipShape(Circle())
                     VStack(alignment: .leading, spacing: 2) {
                         Text("详细电参")
@@ -449,10 +461,10 @@ public struct PowerView: View {
                         }
                     }
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(FanColor.accent)
+                    .foregroundStyle(FanColor.textPrimary)
                     .frame(maxWidth: .infinity)
                     .frame(height: 40)
-                    .background(FanColor.accentSoft)
+                    .background(FanColor.elevatedSurface)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .buttonStyle(TactileScaleButtonStyle())
 

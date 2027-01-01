@@ -221,8 +221,8 @@ public struct FanSnapshot: Sendable, Equatable {
             let label: String
             switch powerStatus?.chargeState {
             case .charging: label = "充电电流"
-            case .discharging: label = "放电电流"
-            default: label = "待机电流"
+            case .discharging: label = "实时电流"
+            default: label = speedPercent > 0 ? "实时电流" : "待机电流"
             }
             if let b = battery {
                 return (label, "\(b.absoluteCurrentMa) mA")
@@ -233,7 +233,7 @@ public struct FanSnapshot: Sendable, Equatable {
             switch powerStatus?.chargeState {
             case .charging: label = "充电功率"
             case .discharging: label = "当前功耗"
-            default: label = "待机功耗"
+            default: label = speedPercent > 0 ? "当前功耗" : "待机功耗"
             }
             if let b = battery {
                 return (label, String(format: "%.2f W", b.powerW))

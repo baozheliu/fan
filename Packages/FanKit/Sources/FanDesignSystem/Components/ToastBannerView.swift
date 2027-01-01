@@ -18,6 +18,7 @@ public struct FanToast: Sendable, Equatable, Identifiable {
     }
 }
 
+/// Minimalist ceramic floating toast — zero colored border, crisp monochrome legibility.
 public struct ToastBannerView: View {
     let toast: FanToast
 
@@ -27,35 +28,27 @@ public struct ToastBannerView: View {
 
     public var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: iconName)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(accentColor)
+            Circle()
+                .fill(dotColor)
+                .frame(width: 7, height: 7)
             Text(toast.message)
-                .font(.subheadline.weight(.medium))
+                .font(.footnote.weight(.medium))
                 .foregroundStyle(FanColor.textPrimary)
                 .lineLimit(2)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 11)
-        .background(FanColor.cardSurface)
+        .padding(.vertical, 10)
+        .background(.ultraThinMaterial)
+        .background(FanColor.cardSurface.opacity(0.75))
         .clipShape(Capsule())
         .overlay(
             Capsule()
-                .strokeBorder(accentColor.opacity(0.28), lineWidth: 1)
+                .strokeBorder(FanColor.borderSubtle, lineWidth: 0.75)
         )
-        .shadow(color: .black.opacity(0.12), radius: 16, y: 8)
+        .shadow(color: .black.opacity(0.10), radius: 16, y: 8)
     }
 
-    private var iconName: String {
-        switch toast.style {
-        case .info: "info.circle.fill"
-        case .success: "checkmark.circle.fill"
-        case .warning: "exclamationmark.circle.fill"
-        case .error: "xmark.circle.fill"
-        }
-    }
-
-    private var accentColor: Color {
+    private var dotColor: Color {
         switch toast.style {
         case .info: FanColor.accent
         case .success: FanColor.connectedGreen
@@ -84,10 +77,10 @@ public struct SectionLabelView: View {
             if let badge {
                 Text(badge)
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(FanColor.warningAmber)
+                    .foregroundStyle(FanColor.textSecondary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2.5)
-                    .background(FanColor.warningAmberBg)
+                    .background(FanColor.elevatedSurface)
                     .clipShape(Capsule())
             }
             Spacer()
