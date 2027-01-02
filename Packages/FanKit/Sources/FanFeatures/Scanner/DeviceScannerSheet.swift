@@ -120,22 +120,27 @@ public struct DeviceScannerSheet: View {
             SectionLabelView("附近的设备")
 
             if store.discoveredDevices.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "fan")
-                        .font(.system(size: 32, weight: .light))
-                        .foregroundStyle(FanColor.textTertiary)
-                    Text("暂未发现风扇")
+                let isScanning: Bool = {
+                    if case .scanning = store.connectionState { return true }
+                    return false
+                }()
+                VStack(spacing: 12) {
+                    OrganicConnectionVesselView(
+                        mode: isScanning ? .scanning : .idle,
+                        size: 92
+                    )
+                    Text(isScanning ? "正在搜索附近风扇" : "暂未发现风扇")
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(FanColor.textSecondary)
-                    Text("请确认风扇已开机，且未在手机系统蓝牙中手动配对")
+                        .foregroundStyle(FanColor.textPrimary)
+                    Text("请开机并勿在系统蓝牙中配对")
                         .font(.caption)
                         .foregroundStyle(FanColor.textTertiary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 12)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 32)
-                .fanCard(padding: 16, cornerRadius: 20)
+                .padding(.vertical, 24)
+                .fanCard(padding: 16, cornerRadius: 22)
             } else {
                 VStack(spacing: 10) {
                     ForEach(store.discoveredDevices) { device in
@@ -189,7 +194,7 @@ public struct DeviceScannerSheet: View {
 
     private var virtualDemoCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionLabelView("没有风扇在身边？")
+            SectionLabelView("演示模式")
 
             HStack(spacing: 14) {
                 Image(systemName: "sparkles")
@@ -203,7 +208,7 @@ public struct DeviceScannerSheet: View {
                     Text("虚拟演示风扇")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(FanColor.textPrimary)
-                    Text("完整体验调速、手绘自然风与电量显示")
+                    Text("无设备时先体验全部功能")
                         .font(.caption)
                         .foregroundStyle(FanColor.textSecondary)
                 }

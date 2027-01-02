@@ -26,6 +26,13 @@ Packages/FanKit/.swiftpm/
 *.MP4
 *.mp4
 *.mov
+*.MOV
+docs/*.PNG
+docs/*.png
+docs/*.JPG
+docs/*.jpg
+docs/*.JPEG
+docs/*.jpeg
 
 # Local logs / traces / secrets
 *.log

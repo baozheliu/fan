@@ -6,7 +6,7 @@ public struct ControlView: View {
     @Bindable var store: FanAppStore
     @Namespace private var gearNamespace
 
-    @State private var isMetricPickerPresented = false
+    @State private var isTileEditorPresented = false
     @State private var isTimerSheetPresented = false
     @State private var isTurboSheetPresented = false
     @State private var lastNonZeroSpeed: Int = 35
@@ -24,9 +24,7 @@ public struct ControlView: View {
                         heroWindStage
                         scrubbableGearStrip
                         quickModeGrid
-                        if !store.selectedMetrics.isEmpty {
-                            compactMetricsStrip
-                        }
+                        enduranceStatusPill
                     } else if case .connecting(let deviceName, let stage) = store.connectionState {
                         connectingView(deviceName: deviceName, stage: stage)
                     } else {
@@ -43,6 +41,20 @@ public struct ControlView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
+                if store.connectionState.isConnected {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button {
+                            FanHaptics.selection()
+                            isTileEditorPresented = true
+                        } label: {
+                            Image(systemName: "square.grid.2x2")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(FanColor.textPrimary)
+                        }
+                        .accessibilityLabel("自定义首页卡片")
+                    }
+                }
+
                 ToolbarItem(placement: .primaryAction) {
                     DeviceStatusPill(
                         connectionState: store.connectionState,
@@ -53,8 +65,8 @@ public struct ControlView: View {
                     )
                 }
             }
-            .sheet(isPresented: $isMetricPickerPresented) {
-                MetricPickerSheet(store: store)
+            .sheet(isPresented: $isTileEditorPresented) {
+                ControlTilesEditorSheet(store: store)
             }
             .sheet(isPresented: $isTimerSheetPresented) {
                 TimerPickerSheet(store: store)
@@ -71,6 +83,19 @@ public struct ControlView: View {
                 if store.snapshot.speedPercent > 0 {
                     lastNonZeroSpeed = store.snapshot.speedPercent
                 }
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("--open-timer") {
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(900))
+                        isTimerSheetPresented = true
+                    }
+                } else if ProcessInfo.processInfo.arguments.contains("--open-tile-editor") {
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(900))
+                        isTileEditorPresented = true
+                    }
+                }
+                #endif
             }
         }
     }
@@ -109,7 +134,7 @@ public struct ControlView: View {
                     Image(systemName: "moon.zzz")
                         .font(.caption)
                         .foregroundStyle(FanColor.textSecondary)
-                    Text("停转 \(ExpandableDurationControl.formatHumanDuration(store.snapshot.shutdownDelaySeconds)) 后自动休眠")
+                    Text("停转 \(ExpandableDurationControl.formatHumanDuration(store.snapshot.shutdownDelaySeconds)) 后断蓝牙")
                         .font(.caption)
                         .foregroundStyle(FanColor.textSecondary)
                     Spacer()
@@ -160,20 +185,13 @@ public struct ControlView: View {
     }
 
     private var heroSubtitle: String {
-        if store.snapshot.isTurboOn {
-            return "轻点暂停 · 满载运行中"
-        }
-        return "轻点暂停 · 滑动调速"
+        "松手确认"
     }
 
     // MARK: - Horizontally Scrubbable & Tappable Tactile Gear Strip
 
     private var scrubbableGearStrip: some View {
-        let activeGear: Int? = {
-            if let scrubbedGear { return scrubbedGear }
-            if store.snapshot.isTurboOn || store.snapshot.isNaturalWindOn { return nil }
-            return store.snapshot.gear
-        }()
+        let activeGear: Int? = scrubbedGear ?? store.snapshot.matchedActiveGear
 
         return GeometryReader { geo in
             let innerWidth = max(1, geo.size.width - 10)
@@ -240,65 +258,173 @@ public struct ControlView: View {
         .animation(.spring(response: 0.26, dampingFraction: 0.82), value: activeGear)
     }
 
-    // MARK: - Quick Mode 2x2 Pure Monochrome Grid (No Dark Red / No Colored Outlines)
+    // MARK: - Customizable Quick Mode Grid (User-Ordered, Addable & Removable)
 
+    @ViewBuilder
     private var quickModeGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-            if store.snapshot.capabilities.supportsNaturalWind {
-                modeTile(
-                    icon: "wind",
-                    title: "自然风",
-                    detail: store.snapshot.isNaturalWindOn ? "柔和起伏中" : "已关闭",
-                    isActive: store.snapshot.isNaturalWindOn
-                ) {
-                    Task { await store.setNaturalWind(!store.snapshot.isNaturalWindOn) }
+        let tiles = store.visibleControlTiles
+        if tiles.isEmpty {
+            Button {
+                FanHaptics.selection()
+                isTileEditorPresented = true
+            } label: {
+                Label("添加快捷卡片", systemImage: "plus")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(FanColor.textSecondary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .background(FanColor.cardSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(FanColor.borderSubtle, lineWidth: 0.6)
+                    )
+            }
+            .buttonStyle(TactileScaleButtonStyle())
+        } else {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                ForEach(tiles) { tile in
+                    tileView(for: tile)
+                        .contextMenu {
+                            Button {
+                                isTileEditorPresented = true
+                            } label: {
+                                Label("编辑与排序卡片", systemImage: "square.grid.2x2")
+                            }
+                            Button(role: .destructive) {
+                                store.removeControlTile(tile)
+                            } label: {
+                                Label("从首页移除", systemImage: "minus.circle")
+                            }
+                        }
                 }
             }
+            .animation(.spring(response: 0.32, dampingFraction: 0.84), value: tiles)
+        }
+    }
 
-            if store.snapshot.capabilities.supportsTurbo {
-                modeTile(
-                    icon: "bolt.fill",
-                    title: "极速风",
-                    detail: turboTileDetail,
-                    isActive: store.snapshot.isTurboOn,
-                    trailingPillText: store.snapshot.capabilities.turboTimeMaxSeconds > 0 ? "\(store.snapshot.turboDurationSeconds)s" : nil,
-                    onTrailingTap: store.snapshot.capabilities.turboTimeMaxSeconds > 0 ? {
-                        FanHaptics.selection()
-                        isTurboSheetPresented = true
-                    } : nil
-                ) {
-                    Task { await store.setTurbo(!store.snapshot.isTurboOn) }
-                }
+    @ViewBuilder
+    private func tileView(for tile: ControlTileKind) -> some View {
+        switch tile {
+        case .naturalWind:
+            modeTile(
+                icon: "wind",
+                title: "自然风",
+                detail: store.snapshot.isNaturalWindOn ? "运行中" : "已关闭",
+                isActive: store.snapshot.isNaturalWindOn,
+                iconMotion: .breeze
+            ) {
+                Task { await store.setNaturalWind(!store.snapshot.isNaturalWindOn) }
             }
 
-            if store.snapshot.capabilities.supportsTimer {
-                let timerActive = store.snapshot.timerRemainingSeconds > 0
-                modeTile(
-                    icon: "timer",
-                    title: "定时关机",
-                    detail: timerActive
-                        ? "剩 \(ExpandableDurationControl.formatHumanDuration(store.snapshot.timerRemainingSeconds))"
-                        : "未开启",
-                    isActive: timerActive
-                ) {
+        case .turbo:
+            modeTile(
+                icon: "bolt.fill",
+                title: "极速风",
+                detail: turboTileDetail,
+                isActive: store.snapshot.isTurboOn,
+                iconMotion: .thrust,
+                trailingPillText: store.snapshot.capabilities.turboTimeMaxSeconds > 0 ? "\(store.snapshot.turboDurationSeconds)s" : nil,
+                onTrailingTap: store.snapshot.capabilities.turboTimeMaxSeconds > 0 ? {
                     FanHaptics.selection()
-                    isTimerSheetPresented = true
-                }
+                    isTurboSheetPresented = true
+                } : nil
+            ) {
+                Task { await store.setTurbo(!store.snapshot.isTurboOn) }
             }
 
-            if store.snapshot.capabilities.supportsLight {
-                let isNightDimmed = !store.snapshot.isLightOn
-                let active = store.snapshot.capabilities.supportsNightMode ? isNightDimmed : store.snapshot.isLightOn
-                modeTile(
-                    icon: isNightDimmed ? "moon.fill" : "sun.max",
-                    title: store.snapshot.capabilities.supportsNightMode ? "夜间熄灯" : "机身灯光",
-                    detail: store.snapshot.capabilities.supportsNightMode
-                        ? (isNightDimmed ? "已熄灯" : "正常亮起")
-                        : (store.snapshot.isLightOn ? "已开启" : "已关闭"),
-                    isActive: active
-                ) {
-                    Task { await store.setLight(!store.snapshot.isLightOn) }
-                }
+        case .timer:
+            let timerSec = store.snapshot.timerRemainingSeconds
+            let timerActive = timerSec > 0
+            modeTile(
+                icon: "timer",
+                title: "定时关机",
+                detail: timerActive
+                    ? "剩 \(ExpandableDurationControl.formatHumanDuration(timerSec))"
+                    : "未开启",
+                isActive: timerActive,
+                iconMotion: .detent,
+                bottomProgress: timerActive ? min(1.0, max(0.05, Double(timerSec) / 7200.0)) : nil
+            ) {
+                FanHaptics.selection()
+                isTimerSheetPresented = true
+            }
+
+        case .light:
+            let isNightDimmed = !store.snapshot.isLightOn
+            let active = store.snapshot.capabilities.supportsNightMode ? isNightDimmed : store.snapshot.isLightOn
+            modeTile(
+                icon: isNightDimmed ? "moon.fill" : "sun.max",
+                title: store.snapshot.capabilities.supportsNightMode ? "夜间熄灯" : "机身灯光",
+                detail: store.snapshot.capabilities.supportsNightMode
+                    ? (isNightDimmed ? "已熄灯" : "正常亮起")
+                    : (store.snapshot.isLightOn ? "已开启" : "已关闭"),
+                isActive: active,
+                iconMotion: .celestial
+            ) {
+                Task { await store.setLight(!store.snapshot.isLightOn) }
+            }
+
+        case .ecoMode:
+            modeTile(
+                icon: "leaf",
+                title: "节能续航",
+                detail: store.snapshot.isEcoModeOn ? "已开启" : "已关闭",
+                isActive: store.snapshot.isEcoModeOn,
+                iconMotion: .organic
+            ) {
+                Task { await store.setEcoMode(!store.snapshot.isEcoModeOn) }
+            }
+
+        case .alwaysOnBluetooth:
+            let alwaysOn = store.isAlwaysOnBluetoothEnabled
+            modeTile(
+                icon: alwaysOn ? "dot.radiowaves.left.and.right" : "moon.zzz",
+                title: "蓝牙常连",
+                detail: alwaysOn ? "永不断开" : "\(ExpandableDurationControl.formatHumanDuration(store.snapshot.shutdownDelaySeconds))休眠",
+                isActive: alwaysOn,
+                iconMotion: .signal
+            ) {
+                Task { await store.setShutdownDelay(alwaysOn ? 300 : 0) }
+            }
+
+        case .gearDownMode:
+            let isDirectOff = store.snapshot.gearDownMode == .directOff
+            modeTile(
+                icon: isDirectOff ? "power" : "chart.bar.fill",
+                title: "机身「-」键",
+                detail: isDirectOff ? "直接关机" : "逐级减挡",
+                isActive: isDirectOff,
+                iconMotion: .mechanical
+            ) {
+                Task { await store.setGearDownMode(isDirectOff ? .stepDown : .directOff) }
+            }
+
+        case .batteryOverview:
+            let pct = store.snapshot.effectiveBatteryPercent.map { "\(Int($0.percent.rounded()))%" } ?? "--"
+            let isCharging = store.snapshot.powerStatus?.chargeState == .charging
+            modeTile(
+                icon: isCharging ? "bolt.fill" : "battery.75percent",
+                title: "电池续航",
+                detail: isCharging ? "\(pct) · 充电中" : pct,
+                isActive: isCharging,
+                iconMotion: .none
+            ) {
+                FanHaptics.selection()
+                store.selectedTab = .power
+            }
+
+        case .livePower:
+            let powerStr = store.snapshot.battery.map { String(format: "%.2f W · %d mA", $0.powerW, $0.absoluteCurrentMa) } ?? "--"
+            modeTile(
+                icon: "gauge.with.dots.needle.33percent",
+                title: "实时功耗",
+                detail: powerStr,
+                isActive: false,
+                iconMotion: .none
+            ) {
+                FanHaptics.selection()
+                store.selectedTab = .power
             }
         }
     }
@@ -308,9 +434,9 @@ public struct ControlView: View {
             if store.snapshot.turboRemainingSeconds > 0 {
                 return "剩 \(store.snapshot.turboRemainingSeconds) 秒"
             }
-            return "满载运行中"
+            return "运行中"
         }
-        return "短时满载送风"
+        return "已关闭"
     }
 
     private func modeTile(
@@ -318,51 +444,57 @@ public struct ControlView: View {
         title: String,
         detail: String,
         isActive: Bool,
+        iconMotion: TileIconMotion,
         trailingPillText: String? = nil,
+        bottomProgress: Double? = nil,
         onTrailingTap: (() -> Void)? = nil,
         action: @escaping () -> Void
     ) -> some View {
+        // Strictly ONE unified architectural icon accent across all tiles with selective one-shot micro-animation.
         ZStack(alignment: .topTrailing) {
             Button(action: action) {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Image(systemName: icon)
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(isActive ? FanColor.onInkPrimary : FanColor.textPrimary)
-                            .frame(width: 34, height: 34)
-                            .background(isActive ? FanColor.onInkPrimary.opacity(0.14) : FanColor.elevatedSurface)
-                            .clipShape(Circle())
-
-                        Spacer()
-
-                        if isActive && trailingPillText == nil {
-                            Circle()
-                                .fill(FanColor.onInkPrimary.opacity(0.85))
-                                .frame(width: 5, height: 5)
-                                .padding(.trailing, 2)
-                        }
-                    }
+                    InteractiveTileIconView(
+                        icon: icon,
+                        isActive: isActive,
+                        motion: iconMotion
+                    )
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title)
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(isActive ? FanColor.onInkPrimary : FanColor.textPrimary)
+                            .foregroundStyle(isActive ? FanColor.textPrimary : FanColor.textPrimary.opacity(0.82))
                         Text(detail)
                             .font(.caption)
-                            .foregroundStyle(isActive ? FanColor.onInkPrimary.opacity(0.72) : FanColor.textSecondary)
+                            .foregroundStyle(isActive ? FanColor.textPrimary.opacity(0.68) : FanColor.textSecondary)
                             .lineLimit(1)
                             .monospacedDigit()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(15)
-                .background(isActive ? FanColor.inkPrimary : FanColor.cardSurface)
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .overlay(
+                .overlay(alignment: .bottomLeading) {
+                    if let progress = bottomProgress {
+                        GeometryReader { geo in
+                            Capsule()
+                                .fill(FanColor.inkPrimary.opacity(0.42))
+                                .frame(width: max(12, geo.size.width * progress), height: 2.5)
+                        }
+                        .frame(height: 2.5)
+                        .padding(.horizontal, 15)
+                        .padding(.bottom, 6)
+                    }
+                }
+                .background(
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .strokeBorder(isActive ? Color.clear : FanColor.borderSubtle, lineWidth: 0.6)
+                        .fill(isActive ? FanColor.tileActiveSurface : FanColor.tileInactiveSurface)
                 )
-                .shadow(color: FanColor.cardShadow, radius: isActive ? 14 : 10, y: isActive ? 6 : 4)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .shadow(
+                    color: isActive ? FanColor.cardShadow : .clear,
+                    radius: isActive ? 14 : 0,
+                    y: isActive ? 5 : 0
+                )
             }
             .buttonStyle(TactileScaleButtonStyle())
             .animation(.spring(response: 0.28, dampingFraction: 0.82), value: isActive)
@@ -371,11 +503,11 @@ public struct ControlView: View {
             if let trailingPillText, let onTrailingTap {
                 Button(action: onTrailingTap) {
                     Text(trailingPillText)
-                        .font(.system(size: 11, weight: .medium, design: .rounded).monospacedDigit())
-                        .foregroundStyle(isActive ? FanColor.onInkPrimary.opacity(0.82) : FanColor.textSecondary)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(isActive ? FanColor.textPrimary : FanColor.textSecondary)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(isActive ? FanColor.onInkPrimary.opacity(0.14) : FanColor.elevatedSurface)
+                        .background(isActive ? FanColor.elevatedSurface : FanColor.cardSurface.opacity(0.8))
                         .clipShape(Capsule())
                 }
                 .buttonStyle(TactileScaleButtonStyle())
@@ -385,80 +517,94 @@ public struct ControlView: View {
         }
     }
 
-    // MARK: - Compact Single-Row Live Metrics Bar (Fits cleanly in one viewport!)
+    // MARK: - Quiet Single-Line Endurance Strip (Clean, Zero Engineering Clutter)
 
-    private var compactMetricsStrip: some View {
-        Button {
-            FanHaptics.selection()
-            isMetricPickerPresented = true
-        } label: {
-            HStack(spacing: 0) {
-                ForEach(Array(store.selectedMetrics.enumerated()), id: \.element.id) { index, metric in
-                    let pair = store.snapshot.formattedMetric(metric)
-                    if index > 0 {
-                        Rectangle()
-                            .fill(FanColor.borderSubtle)
-                            .frame(width: 0.75, height: 24)
-                    }
-                    VStack(spacing: 3) {
-                        Text(pair.value)
-                            .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(FanColor.textPrimary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                        Text(pair.title)
-                            .font(.system(size: 10))
-                            .foregroundStyle(FanColor.textTertiary)
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 4)
-                }
+    private var enduranceStatusPill: some View {
+        let effective = store.snapshot.effectiveBatteryPercent
+        let pct = effective?.percent
+        let isCharging = store.snapshot.powerStatus?.chargeState == .charging
+        let isLow = (pct ?? 100) <= 15 && !isCharging
+
+        let runtimeText: String = {
+            if isCharging { return "充电中" }
+            if isLow { return "低电量" }
+            if let bat = store.snapshot.battery,
+               let mins = BatteryEstimator.estimatedRuntimeMinutes(
+                   remainingMwh: bat.remainingMwh,
+                   voltageMv: bat.voltageMv,
+                   dischargeCurrentMa: bat.absoluteCurrentMa
+               )
+            {
+                let h = mins / 60
+                let m = mins % 60
+                if h > 0 { return m > 0 ? "续航约 \(h) 小时 \(m) 分" : "续航约 \(h) 小时" }
+                return "续航约 \(m) 分钟"
             }
+            return store.snapshot.speedPercent == 0 ? "待机" : "运行中"
+        }()
+
+        return Button {
+            FanHaptics.selection()
+            store.selectedTab = .power
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: isCharging ? "bolt.fill" : (isLow ? "battery.25percent" : "battery.75percent"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(isCharging ? FanColor.chargingSage : (isLow ? FanColor.dangerRed : FanColor.textPrimary))
+
+                if let pct {
+                    Text("\(Int(pct.rounded()))%")
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(isLow ? FanColor.dangerRed : FanColor.textPrimary)
+                }
+
+                Circle()
+                    .fill(FanColor.textTertiary.opacity(0.4))
+                    .frame(width: 3, height: 3)
+
+                Text(runtimeText)
+                    .font(.footnote)
+                    .foregroundStyle(isLow ? FanColor.dangerRed : FanColor.textSecondary)
+                    .lineLimit(1)
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(FanColor.textTertiary)
+            }
+            .padding(.horizontal, 16)
             .padding(.vertical, 13)
-            .padding(.horizontal, 10)
             .background(FanColor.cardSurface)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .clipShape(Capsule())
             .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                Capsule()
                     .strokeBorder(FanColor.borderSubtle, lineWidth: 0.6)
             )
             .shadow(color: FanColor.cardShadow, radius: 10, y: 4)
         }
         .buttonStyle(TactileScaleButtonStyle(scale: 0.985))
-        .accessibilityLabel("实时状态，轻点自定义显示项目")
+        .accessibilityLabel("查看详细电量与续航")
     }
 
     // MARK: - Disconnected & Connecting Minimal States
 
     private var disconnectedHeroView: some View {
-        VStack(spacing: 28) {
-            Spacer().frame(height: 36)
+        let btBlocked = store.adapterState == .poweredOff || store.adapterState == .unauthorized
+        return VStack(spacing: 26) {
+            Spacer().frame(height: 32)
 
-            ZStack {
-                Circle()
-                    .fill(FanColor.cardSurface)
-                    .frame(width: 142, height: 142)
-                    .shadow(color: FanColor.cardShadow, radius: 22, y: 10)
-                    .overlay(
-                        Circle().strokeBorder(FanColor.borderSubtle, lineWidth: 0.6)
-                    )
-
-                Circle()
-                    .strokeBorder(FanColor.elevatedSurface, lineWidth: 1.5)
-                    .frame(width: 112, height: 112)
-
-                Image(systemName: "fan")
-                    .font(.system(size: 42, weight: .ultraLight))
-                    .foregroundStyle(FanColor.textPrimary)
-            }
+            OrganicConnectionVesselView(
+                mode: btBlocked ? .blocked : .idle,
+                size: 146
+            )
 
             VStack(spacing: 8) {
-                Text("连接你的风扇")
+                Text(btBlocked ? "请开启蓝牙" : "连接风扇")
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(FanColor.textPrimary)
 
-                Text("打开风扇并靠近手机，即可调节风速与自然风")
+                Text(btBlocked ? store.adapterState.statusMessage : "开机并靠近手机即可连接")
                     .font(.subheadline)
                     .foregroundStyle(FanColor.textSecondary)
                     .multilineTextAlignment(.center)
@@ -466,11 +612,43 @@ public struct ControlView: View {
             }
 
             VStack(spacing: 12) {
+                #if os(iOS)
+                if store.adapterState == .unauthorized,
+                   let url = URL(string: UIApplication.openSettingsURLString)
+                {
+                    Button {
+                        UIApplication.shared.open(url)
+                    } label: {
+                        Text("前往系统设置开启")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(FanColor.onInkPrimary)
+                            .frame(maxWidth: 240)
+                            .frame(height: 50)
+                            .background(FanColor.inkPrimary)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(TactileScaleButtonStyle())
+                } else {
+                    Button {
+                        FanHaptics.impact(.light)
+                        store.isScannerPresented = true
+                    } label: {
+                        Text("搜索风扇")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(FanColor.onInkPrimary)
+                            .frame(maxWidth: 240)
+                            .frame(height: 50)
+                            .background(FanColor.inkPrimary)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(TactileScaleButtonStyle())
+                }
+                #else
                 Button {
                     FanHaptics.impact(.light)
                     store.isScannerPresented = true
                 } label: {
-                    Text("搜索附近风扇")
+                    Text("搜索风扇")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(FanColor.onInkPrimary)
                         .frame(maxWidth: 240)
@@ -479,8 +657,9 @@ public struct ControlView: View {
                         .clipShape(Capsule())
                 }
                 .buttonStyle(TactileScaleButtonStyle())
+                #endif
 
-                if let lastName = store.lastConnectedDeviceName, store.lastConnectedDeviceId != nil {
+                if !btBlocked, let lastName = store.lastConnectedDeviceName, store.lastConnectedDeviceId != nil {
                     Button {
                         FanHaptics.impact(.light)
                         Task { await store.reconnectLastDevice() }
@@ -492,9 +671,6 @@ public struct ControlView: View {
                             .frame(height: 46)
                             .background(FanColor.cardSurface)
                             .clipShape(Capsule())
-                            .overlay(
-                                Capsule().strokeBorder(FanColor.borderSubtle, lineWidth: 0.6)
-                            )
                     }
                     .buttonStyle(TactileScaleButtonStyle())
                 }
@@ -503,7 +679,7 @@ public struct ControlView: View {
                     FanHaptics.selection()
                     Task { await store.switchToSimulatedModeAndConnect() }
                 } label: {
-                    Text("先体验演示模式")
+                    Text("体验演示")
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(FanColor.textSecondary)
                         .padding(.vertical, 8)
@@ -518,35 +694,24 @@ public struct ControlView: View {
 
     private func connectingView(deviceName: String, stage: String) -> some View {
         let displayName = FanColor.cleanDeviceName(deviceName, isSimulated: deviceName.contains("虚拟"))
-        return VStack(spacing: 24) {
-            Spacer().frame(height: 56)
+        return VStack(spacing: 26) {
+            Spacer().frame(height: 48)
 
-            ZStack {
-                Circle()
-                    .fill(FanColor.cardSurface)
-                    .frame(width: 128, height: 128)
-                    .shadow(color: FanColor.cardShadow, radius: 18, y: 8)
-                Circle()
-                    .stroke(FanColor.borderSubtle, lineWidth: 1.5)
-                    .frame(width: 146, height: 146)
-                Image(systemName: "dot.radiowaves.left.and.right")
-                    .font(.system(size: 34, weight: .light))
-                    .foregroundStyle(FanColor.inkPrimary)
-                    .symbolEffect(.variableColor.iterative)
-            }
+            OrganicConnectionVesselView(
+                mode: .connecting,
+                size: 152
+            )
 
             VStack(spacing: 6) {
                 Text("正在连接 \(displayName)")
-                    .font(.headline)
+                    .font(.title3.weight(.semibold))
                     .foregroundStyle(FanColor.textPrimary)
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(FanColor.inkPrimary)
-                    Text(stage)
-                        .font(.subheadline)
-                        .foregroundStyle(FanColor.textSecondary)
-                }
+
+                Text(stage)
+                    .font(.subheadline)
+                    .foregroundStyle(FanColor.textSecondary)
+                    .contentTransition(.opacity)
+                    .animation(.easeInOut(duration: 0.22), value: stage)
             }
 
             Button("取消") {
@@ -555,95 +720,84 @@ public struct ControlView: View {
             }
             .font(.subheadline.weight(.medium))
             .foregroundStyle(FanColor.textSecondary)
-            .padding(.horizontal, 28)
-            .padding(.vertical, 10)
-            .background(FanColor.cardSurface)
+            .padding(.horizontal, 30)
+            .frame(height: 42)
+            .background(FanColor.elevatedSurface)
             .clipShape(Capsule())
-            .overlay(Capsule().strokeBorder(FanColor.borderSubtle, lineWidth: 0.6))
             .buttonStyle(TactileScaleButtonStyle())
+            .padding(.top, 4)
 
-            Spacer().frame(height: 60)
+            Spacer().frame(height: 56)
         }
         .frame(maxWidth: .infinity)
         .transition(.opacity.combined(with: .scale(scale: 0.97)))
     }
 }
 
-// MARK: - Dedicated Timer Bottom Sheet
+// MARK: - Pure Ruler Timer Sheet (Compact, Clean Graphical Slider Only)
 
 private struct TimerPickerSheet: View {
     @Bindable var store: FanAppStore
     @Environment(\.dismiss) private var dismiss
     @State private var minutes: Double = 0
 
-    private let quickPresets: [(label: String, seconds: Int)] = [
-        ("关闭", 0),
-        ("15 分钟", 900),
-        ("30 分钟", 1800),
-        ("1 小时", 3600),
-        ("1.5 小时", 5400),
-        ("2 小时", 7200),
-    ]
-
     var body: some View {
+        let intMins = Int(minutes.rounded())
+        let primaryLabel = intMins == 0 ? "关闭" : ExpandableDurationControl.formatHumanDuration(intMins * 60)
+
         NavigationStack {
-            VStack(spacing: 24) {
+            VStack(spacing: 22) {
                 VStack(spacing: 4) {
-                    Text(minutes == 0 ? "不定时" : ExpandableDurationControl.formatHumanDuration(Int(minutes) * 60))
-                        .font(.system(size: 32, weight: .light, design: .rounded).monospacedDigit())
-                        .foregroundStyle(minutes > 0 ? FanColor.textPrimary : FanColor.textTertiary)
-                    Text(minutes > 0 ? "到点后风扇将自动停止" : "选择以下时长或滑动微调")
-                        .font(.caption)
-                        .foregroundStyle(FanColor.textSecondary)
-                }
-                .padding(.top, 8)
-
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                    ForEach(quickPresets, id: \.seconds) { item in
-                        let isSelected = Int(minutes) * 60 == item.seconds
-                        Button {
-                            FanHaptics.selection()
-                            minutes = Double(item.seconds / 60)
-                            Task { await store.setTimerSeconds(item.seconds) }
-                        } label: {
-                            Text(item.label)
-                                .font(.subheadline.weight(.medium))
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 44)
-                                .background(isSelected ? FanColor.inkPrimary : FanColor.cardSurface)
-                                .foregroundStyle(isSelected ? FanColor.onInkPrimary : FanColor.textPrimary)
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .strokeBorder(FanColor.borderSubtle, lineWidth: isSelected ? 0 : 0.6)
-                                )
-                        }
-                        .buttonStyle(TactileScaleButtonStyle())
+                    Text(primaryLabel)
+                        .font(.system(size: 38, weight: .ultraLight, design: .rounded).monospacedDigit())
+                        .foregroundStyle(intMins > 0 ? FanColor.textPrimary : FanColor.textTertiary)
+                        .contentTransition(.numericText())
+                    if intMins > 0 {
+                        Text("到点自动停转")
+                            .font(.caption)
+                            .foregroundStyle(FanColor.textSecondary)
                     }
                 }
+                .padding(.top, 10)
 
-                VStack(spacing: 8) {
-                    Slider(value: $minutes, in: 0...120, step: 5) { editing in
-                        if !editing {
-                            FanHaptics.selection()
-                            Task { await store.setTimerSeconds(Int(minutes) * 60) }
-                        }
+                TactileScaleRulerView(
+                    value: $minutes,
+                    range: 0...120,
+                    step: 5,
+                    majorInterval: 3,
+                    tickSpacing: 14,
+                    labelFormatter: { m in
+                        let mins = Int(m.rounded())
+                        if mins == 0 { return "关" }
+                        if mins % 60 == 0 { return "\(mins / 60)h" }
+                        return "\(mins)m"
+                    },
+                    onCommit: { finalMins in
+                        Task { await store.setTimerSeconds(Int(finalMins.rounded()) * 60) }
                     }
-                    .tint(FanColor.inkPrimary)
+                )
 
-                    HStack {
-                        Text("0 分")
-                        Spacer()
-                        Text("2 小时")
+                Button {
+                    FanHaptics.selection()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                        minutes = 0
                     }
-                    .font(.caption2)
-                    .foregroundStyle(FanColor.textTertiary)
+                    Task { await store.setTimerSeconds(0) }
+                } label: {
+                    Text("关闭定时")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(intMins > 0 ? FanColor.textPrimary : FanColor.textTertiary)
+                        .padding(.horizontal, 20)
+                        .frame(height: 36)
+                        .background(FanColor.elevatedSurface.opacity(intMins > 0 ? 1 : 0.45))
+                        .clipShape(Capsule())
                 }
-                .padding(.horizontal, 4)
+                .buttonStyle(TactileScaleButtonStyle())
+                .disabled(intMins == 0)
 
-                Spacer()
+                Spacer(minLength: 4)
             }
-            .padding(20)
+            .padding(.horizontal, 22)
             .background(FanColor.canvasBackground.ignoresSafeArea())
             .navigationTitle("定时关机")
             #if os(iOS)
@@ -658,11 +812,11 @@ private struct TimerPickerSheet: View {
                 minutes = Double((store.snapshot.timerRemainingSeconds + 30) / 60)
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.height(290)])
     }
 }
 
-// MARK: - Dedicated Turbo Duration Sheet
+// MARK: - Pure Ruler Turbo Duration Sheet (Compact, Clean Graphical Slider Only)
 
 private struct TurboDurationSheet: View {
     @Bindable var store: FanAppStore
@@ -671,55 +825,54 @@ private struct TurboDurationSheet: View {
 
     var body: some View {
         let maxSec = max(60, store.snapshot.capabilities.turboTimeMaxSeconds)
-        let presets = [10, 60, 180, 300, 600].filter { $0 <= maxSec }
+        let intSec = Int(seconds.rounded())
 
         NavigationStack {
-            VStack(spacing: 24) {
+            VStack(spacing: 22) {
                 VStack(spacing: 4) {
-                    Text("\(Int(seconds.rounded())) 秒")
-                        .font(.system(size: 32, weight: .light, design: .rounded).monospacedDigit())
+                    Text("\(intSec) 秒")
+                        .font(.system(size: 38, weight: .ultraLight, design: .rounded).monospacedDigit())
                         .foregroundStyle(FanColor.textPrimary)
-                    Text("单次开启极速风后的持续时间")
+                        .contentTransition(.numericText())
+                    Text("持续时长")
                         .font(.caption)
                         .foregroundStyle(FanColor.textSecondary)
                 }
-                .padding(.top, 8)
+                .padding(.top, 10)
 
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 10)], spacing: 10) {
-                    ForEach(presets, id: \.self) { sec in
-                        let isSelected = Int(seconds.rounded()) == sec
-                        Button {
-                            FanHaptics.selection()
-                            seconds = Double(sec)
-                            Task { await store.setTurboDuration(sec) }
-                        } label: {
-                            Text("\(sec) 秒")
-                                .font(.subheadline.weight(.medium).monospacedDigit())
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 44)
-                                .background(isSelected ? FanColor.inkPrimary : FanColor.cardSurface)
-                                .foregroundStyle(isSelected ? FanColor.onInkPrimary : FanColor.textPrimary)
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .strokeBorder(FanColor.borderSubtle, lineWidth: isSelected ? 0 : 0.6)
-                                )
-                        }
-                        .buttonStyle(TactileScaleButtonStyle())
+                TactileScaleRulerView(
+                    value: $seconds,
+                    range: 10...Double(maxSec),
+                    step: 10,
+                    majorInterval: 6,
+                    tickSpacing: 12,
+                    labelFormatter: { s in "\(Int(s.rounded()))s" },
+                    onCommit: { finalSec in
+                        Task { await store.setTurboDuration(Int(finalSec.rounded())) }
                     }
-                }
+                )
 
-                Slider(value: $seconds, in: 10...Double(maxSec), step: 10) { editing in
-                    if !editing {
-                        FanHaptics.selection()
-                        Task { await store.setTurboDuration(Int(seconds.rounded())) }
+                Button {
+                    FanHaptics.selection()
+                    let defaultSec = min(maxSec, 199)
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                        seconds = Double(defaultSec)
                     }
+                    Task { await store.setTurboDuration(0) }
+                } label: {
+                    Text("恢复默认")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(FanColor.textSecondary)
+                        .padding(.horizontal, 20)
+                        .frame(height: 36)
+                        .background(FanColor.elevatedSurface)
+                        .clipShape(Capsule())
                 }
-                .tint(FanColor.inkPrimary)
+                .buttonStyle(TactileScaleButtonStyle())
 
-                Spacer()
+                Spacer(minLength: 4)
             }
-            .padding(20)
+            .padding(.horizontal, 22)
             .background(FanColor.canvasBackground.ignoresSafeArea())
             .navigationTitle("极速风时长")
             #if os(iOS)
@@ -734,54 +887,174 @@ private struct TurboDurationSheet: View {
                 seconds = Double(store.snapshot.turboDurationSeconds)
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.height(290)])
     }
 }
 
-// MARK: - Live Metric Picker Sheet
+// MARK: - Unified Monochrome Home Control Tiles Editor Sheet (Zero Rainbow, Zero Heavy Borders)
 
-private struct MetricPickerSheet: View {
+private struct ControlTilesEditorSheet: View {
     @Bindable var store: FanAppStore
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             List {
-                ForEach(DashboardMetricCategory.allCases) { category in
-                    Section(category.rawValue) {
-                        ForEach(DashboardMetricKind.allCases.filter { $0.category == category }) { kind in
-                            let isSelected = store.selectedMetrics.contains(kind)
-                            Button {
-                                store.toggleDashboardMetric(kind)
-                            } label: {
-                                HStack {
-                                    Text(kind.title)
-                                        .foregroundStyle(FanColor.textPrimary)
-                                    Spacer()
-                                    if isSelected {
-                                        Image(systemName: "checkmark")
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(FanColor.inkPrimary)
+                Section {
+                    if store.visibleControlTiles.isEmpty {
+                        HStack(spacing: 10) {
+                            Image(systemName: "square.grid.2x2")
+                                .font(.subheadline)
+                                .foregroundStyle(FanColor.textTertiary)
+                            Text("已隐藏全部快捷卡片，可从下方添加")
+                                .font(.caption)
+                                .foregroundStyle(FanColor.textSecondary)
+                        }
+                        .padding(.vertical, 6)
+                        .listRowBackground(FanColor.cardSurface)
+                    } else {
+                        ForEach(store.visibleControlTiles) { tile in
+                            HStack(spacing: 12) {
+                                // Clean borderless soft-clay remove circle
+                                Button {
+                                    FanHaptics.selection()
+                                    withAnimation(.snappy) {
+                                        store.removeControlTile(tile)
                                     }
+                                } label: {
+                                    Image(systemName: "minus")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(FanColor.dangerRed)
+                                        .frame(width: 24, height: 24)
+                                        .background(FanColor.dangerRedBg)
+                                        .clipShape(Circle())
+                                }
+                                .buttonStyle(TactileScaleButtonStyle(scale: 0.90))
+                                .accessibilityLabel("移除\(tile.title)")
+
+                                // Unified monochrome architectural icon badge
+                                Image(systemName: tile.iconName)
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(FanColor.textPrimary)
+                                    .frame(width: 34, height: 34)
+                                    .background(FanColor.elevatedSurface)
+                                    .clipShape(Circle())
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(tile.title)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(FanColor.textPrimary)
+                                    Text(tile.subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(FanColor.textSecondary)
                                 }
                             }
+                            .padding(.vertical, 4)
                             .listRowBackground(FanColor.cardSurface)
+                            .listRowSeparatorTint(FanColor.borderSubtle)
                         }
+                        .onMove { source, destination in
+                            store.moveControlTiles(from: source, to: destination)
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text("已展示")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(FanColor.textSecondary)
+                        Spacer()
+                        Text("按住右侧拖动排序")
+                            .font(.caption2)
+                            .foregroundStyle(FanColor.textTertiary)
+                    }
+                    .textCase(nil)
+                    .padding(.bottom, 2)
+                }
+
+                if !store.availableControlTilesToAdd.isEmpty {
+                    Section {
+                        ForEach(store.availableControlTilesToAdd) { tile in
+                            Button {
+                                FanHaptics.selection()
+                                withAnimation(.snappy) {
+                                    store.addControlTile(tile)
+                                }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: tile.iconName)
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(FanColor.textSecondary)
+                                        .frame(width: 34, height: 34)
+                                        .background(FanColor.elevatedSurface)
+                                        .clipShape(Circle())
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(tile.title)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(FanColor.textPrimary)
+                                        Text(tile.subtitle)
+                                            .font(.caption)
+                                            .foregroundStyle(FanColor.textSecondary)
+                                    }
+
+                                    Spacer()
+
+                                    // Clean borderless trailing add pill aligned with drag-handle column
+                                    HStack(spacing: 3) {
+                                        Image(systemName: "plus")
+                                            .font(.system(size: 10, weight: .bold))
+                                        Text("添加")
+                                            .font(.caption.weight(.semibold))
+                                    }
+                                    .foregroundStyle(FanColor.textPrimary)
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 5)
+                                    .background(FanColor.elevatedSurface)
+                                    .clipShape(Capsule())
+                                }
+                                .padding(.vertical, 4)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .listRowBackground(FanColor.cardSurface)
+                            .listRowSeparatorTint(FanColor.borderSubtle)
+                        }
+                    } header: {
+                        Text("可添加卡片")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(FanColor.textSecondary)
+                            .textCase(nil)
+                            .padding(.bottom, 2)
                     }
                 }
             }
+            #if os(iOS)
+            .environment(\.editMode, .constant(.active))
+            #endif
             .scrollContentBackground(.hidden)
-            .background(FanColor.canvasBackground)
-            .navigationTitle("显示数据（\(store.selectedMetrics.count)/4）")
+            .background(FanColor.sheetBackground)
+            .navigationTitle("首页卡片")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("恢复默认") {
+                        FanHaptics.selection()
+                        withAnimation(.snappy) {
+                            store.resetControlTilesToDefault()
+                        }
+                    }
+                    .foregroundStyle(FanColor.textSecondary)
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }
+                        .fontWeight(.semibold)
                 }
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationCornerRadius(32)
+        .presentationBackground(FanColor.sheetBackground)
     }
 }

@@ -51,6 +51,7 @@ public final class FanAppStore {
 
     // User preferences
     public var selectedMetrics: [DashboardMetricKind]
+    public var activeControlTiles: [ControlTileKind]
     public private(set) var lastConnectedDeviceId: UUID?
     public private(set) var lastConnectedDeviceName: String?
 
@@ -68,6 +69,7 @@ public final class FanAppStore {
     // Speed calibration isolated draft
     public var draftSpeedCalibration: [Int] = [25, 40, 60, 100]
     public var hasUnsavedCalibrationChanges = false
+    public private(set) var isSyncingCalibration = false
 
     // Optimistic UI guard windows (prevents stale in-flight polls from snapping switches/sliders back)
     private var speedGuardUntil: Date = .distantPast
@@ -87,6 +89,7 @@ public final class FanAppStore {
     private var toastTask: Task<Void, Never>?
     private var realtimeCurveSyncTask: Task<Void, Never>?
     private var flashPersistCurveTask: Task<Void, Never>?
+    private var calibrationAutoSaveTask: Task<Void, Never>?
 
     public init(
         liveClient: any FanDeviceClient,
@@ -101,6 +104,7 @@ public final class FanAppStore {
         self.preferencesStore = preferencesStore
 
         self.selectedMetrics = preferencesStore.loadDashboardMetrics()
+        self.activeControlTiles = preferencesStore.loadControlTiles()
         self.lastConnectedDeviceId = preferencesStore.loadLastConnectedDeviceId()
         self.lastConnectedDeviceName = preferencesStore.loadLastConnectedDeviceName()
 
@@ -190,8 +194,6 @@ public final class FanAppStore {
             preferencesStore.saveLastConnectedDeviceName(device.name)
         }
         FanHaptics.notify(.success)
-        let displayName = FanColor.cleanDeviceName(device.name, isSimulated: device.isSimulated)
-        showToast("已连接 \(displayName)", style: .success)
     }
 
     public func reconnectLastDevice() async {
@@ -207,7 +209,6 @@ public final class FanAppStore {
         do {
             try await activeClient.reconnectLastDevice(id: id)
             FanHaptics.notify(.success)
-            showToast("重连成功", style: .success)
         } catch {
             showToast("自动重连失败，请手动扫描", style: .warning)
             isScannerPresented = true
@@ -217,16 +218,15 @@ public final class FanAppStore {
     public func disconnect(userInitiated: Bool = true) async {
         realtimeCurveSyncTask?.cancel()
         flashPersistCurveTask?.cancel()
+        calibrationAutoSaveTask?.cancel()
         await activeClient.disconnect(userInitiated: userInitiated)
         characteristicDumps = []
         hasUnsavedCurveChanges = false
         isSyncingCurveRealtime = false
+        isSyncingCalibration = false
         lockedNaturalWindIndex = nil
         phaseTracker.reset()
         hasUnsavedCalibrationChanges = false
-        if userInitiated {
-            showToast("设备已断开", style: .info)
-        }
     }
 
     public func setSceneActive(_ active: Bool) async {
@@ -238,7 +238,6 @@ public final class FanAppStore {
     public func refreshAll() async {
         do {
             try await activeClient.refreshAll()
-            showToast("数据已刷新", style: .success)
         } catch {
             showToast(error.localizedDescription, style: .error)
         }
@@ -340,7 +339,6 @@ public final class FanAppStore {
         snapshot.turboDurationSeconds = seconds == 0 ? 199 : seconds
         do {
             try await activeClient.setTurboDuration(seconds)
-            showToast("极速风时长已更新", style: .success)
         } catch {
             snapshot.turboDurationSeconds = prev
             showToast(error.localizedDescription, style: .error)
@@ -353,7 +351,6 @@ public final class FanAppStore {
         snapshot.timerRemainingSeconds = seconds
         do {
             try await activeClient.setTimerSeconds(seconds)
-            showToast(seconds == 0 ? "已关闭定时" : "将在 \(ExpandableDurationControl.formatHumanDuration(seconds))后关机", style: .success)
         } catch {
             snapshot.timerRemainingSeconds = prev
             showToast(error.localizedDescription, style: .error)
@@ -367,10 +364,6 @@ public final class FanAppStore {
         snapshot.isLightOn = on
         do {
             try await activeClient.setLight(on)
-            let label = snapshot.capabilities.supportsNightMode
-                ? (on ? "指示灯已恢复亮起" : "已开启夜间熄灯")
-                : (on ? "机身灯光已开启" : "机身灯光已关闭")
-            showToast(label, style: .success)
         } catch {
             snapshot.isLightOn = prev
             showToast(error.localizedDescription, style: .error)
@@ -386,7 +379,6 @@ public final class FanAppStore {
         snapshot.shutdownDelaySeconds = normalized
         do {
             try await activeClient.setShutdownDelay(normalized)
-            showToast(normalized == 0 ? "已开启停转后保持连接" : "自动休眠已设为 \(ExpandableDurationControl.formatHumanDuration(normalized))", style: .success)
         } catch {
             snapshot.shutdownDelaySeconds = prev
             showToast(error.localizedDescription, style: .error)
@@ -400,7 +392,6 @@ public final class FanAppStore {
         snapshot.gearDownMode = mode
         do {
             try await activeClient.setGearDownMode(mode)
-            showToast(mode == .stepDown ? "已设为逐级降挡" : "已设为一键关机", style: .success)
         } catch {
             snapshot.gearDownMode = prev
             showToast(error.localizedDescription, style: .error)
@@ -414,7 +405,6 @@ public final class FanAppStore {
         snapshot.isEcoModeOn = enabled
         do {
             try await activeClient.setEcoMode(enabled)
-            showToast(enabled ? "节能续航已开启" : "节能续航已关闭", style: .success)
         } catch {
             snapshot.isEcoModeOn = prev
             showToast(error.localizedDescription, style: .error)
@@ -428,7 +418,6 @@ public final class FanAppStore {
         snapshot.isBleSnBroadcastOn = enabled
         do {
             try await activeClient.setBleSnBroadcast(enabled)
-            showToast(enabled ? "蓝牙名将显示机身编号" : "蓝牙名已隐藏编号", style: .success)
         } catch {
             snapshot.isBleSnBroadcastOn = prev
             showToast(error.localizedDescription, style: .error)
@@ -441,12 +430,91 @@ public final class FanAppStore {
         hasUnsavedCalibrationChanges = draftSpeedCalibration != snapshot.speedCalibration
     }
 
+    public func updateDraftCalibrationAll(_ speeds: [Int]) {
+        guard speeds.count == 4 else { return }
+        draftSpeedCalibration = speeds.map { min(100, max(1, $0)) }
+        hasUnsavedCalibrationChanges = draftSpeedCalibration != snapshot.speedCalibration
+    }
+
+    /// Live-auditions a specific calibration gear (`1...4`) while dragging in Settings,
+    /// keeping `snapshot.gear` and `snapshot.speedPercent` synchronized with the physical fan.
+    public func auditionCalibrationGear(_ gear: Int, speed: Int) async {
+        let clampedGear = min(4, max(1, gear))
+        let clampedSpeed = min(100, max(1, speed))
+        speedGuardUntil = Date().addingTimeInterval(0.8)
+        controlGuardUntil = Date().addingTimeInterval(0.8)
+        snapshot.isNaturalWindOn = false
+        snapshot.isTurboOn = false
+        snapshot.gear = clampedGear
+        snapshot.speedPercent = clampedSpeed
+        do {
+            try await activeClient.setSpeed(clampedSpeed, commitImmediately: false)
+        } catch {
+            showToast(error.localizedDescription, style: .error)
+        }
+    }
+
+    /// Automatically persists calibrated 4-gear speeds silently on gesture release or reset,
+    /// and synchronizes the hardware gear register (`FFF1`) so Home & Settings stay locked in sync.
+    public func commitSpeedCalibrationAutomatically(_ speeds: [Int], auditionedGear: Int? = nil) {
+        let previousCalib = snapshot.speedCalibration
+        let previousMatchedGear = snapshot.matchedActiveGear
+        updateDraftCalibrationAll(speeds)
+        guard connectionState.isConnected else { return }
+        let target = draftSpeedCalibration
+
+        // Decide which gear should be synced onto hardware after FFF7 writes:
+        // 1. If user live-auditioned a specific gear (1...4), lock hardware onto that gear at its new speed.
+        // 2. Otherwise (muted edit / reset), only refresh hardware if the currently running gear's speed changed.
+        let gearToSync: Int? = {
+            if let g = auditionedGear, (1...4).contains(g) {
+                return g
+            }
+            if let runningGear = previousMatchedGear, (1...4).contains(runningGear),
+               previousCalib.count == 4, previousCalib[runningGear - 1] != target[runningGear - 1]
+            {
+                return runningGear
+            }
+            return nil
+        }()
+
+        // Immediate optimistic state update so switching back to Home tab shows exact alignment right away
+        snapshot.speedCalibration = target
+        if let g = gearToSync {
+            controlGuardUntil = Date().addingTimeInterval(1.0)
+            speedGuardUntil = Date().addingTimeInterval(1.0)
+            snapshot.isNaturalWindOn = false
+            snapshot.isTurboOn = false
+            snapshot.gear = g
+            snapshot.speedPercent = target[g - 1]
+        }
+
+        calibrationAutoSaveTask?.cancel()
+        calibrationAutoSaveTask = Task { [weak self] in
+            guard let self else { return }
+            self.isSyncingCalibration = true
+            defer { self.isSyncingCalibration = false }
+            do {
+                try await self.activeClient.setSpeedCalibration(target, ecoMode: nil)
+                if let g = gearToSync {
+                    try await self.activeClient.setGear(g)
+                }
+                if self.draftSpeedCalibration == target {
+                    self.hasUnsavedCalibrationChanges = false
+                }
+            } catch {
+                if !Task.isCancelled {
+                    FanHaptics.notify(.error)
+                    self.showToast(error.localizedDescription, style: .error)
+                }
+            }
+        }
+    }
+
     public func saveSpeedCalibration() async {
         do {
             try await activeClient.setSpeedCalibration(draftSpeedCalibration, ecoMode: nil)
             hasUnsavedCalibrationChanges = false
-            FanHaptics.notify(.success)
-            showToast("各挡风力已保存", style: .success)
         } catch {
             FanHaptics.notify(.error)
             showToast(error.localizedDescription, style: .error)
@@ -456,6 +524,11 @@ public final class FanAppStore {
     public func resetDraftCalibrationToDefaults() {
         draftSpeedCalibration = snapshot.isCompatMode ? [30, 50, 70, 100] : [25, 40, 60, 100]
         hasUnsavedCalibrationChanges = draftSpeedCalibration != snapshot.speedCalibration
+    }
+
+    public func resetCalibrationToDefaultsAndSave() {
+        let defaults = snapshot.isCompatMode ? [30, 50, 70, 100] : [25, 40, 60, 100]
+        commitSpeedCalibrationAutomatically(defaults)
     }
 
     // MARK: - Power & Battery
@@ -477,6 +550,55 @@ public final class FanAppStore {
         } catch {
             showToast(error.localizedDescription, style: .error)
         }
+    }
+
+    // MARK: - Home Control Tile Customization
+
+    public func isControlTileSupported(_ tile: ControlTileKind) -> Bool {
+        let cap = snapshot.capabilities
+        switch tile {
+        case .naturalWind: return cap.supportsNaturalWind
+        case .turbo: return cap.supportsTurbo
+        case .timer: return cap.supportsTimer
+        case .light: return cap.supportsLight
+        case .ecoMode: return cap.supportsEcoMode
+        case .alwaysOnBluetooth, .gearDownMode, .batteryOverview, .livePower: return true
+        }
+    }
+
+    public var visibleControlTiles: [ControlTileKind] {
+        activeControlTiles.filter { isControlTileSupported($0) }
+    }
+
+    public var availableControlTilesToAdd: [ControlTileKind] {
+        ControlTileKind.allCases.filter { tile in
+            isControlTileSupported(tile) && !activeControlTiles.contains(tile)
+        }
+    }
+
+    public func addControlTile(_ tile: ControlTileKind) {
+        guard !activeControlTiles.contains(tile) else { return }
+        activeControlTiles.append(tile)
+        preferencesStore.saveControlTiles(activeControlTiles)
+        FanHaptics.selection()
+    }
+
+    public func removeControlTile(_ tile: ControlTileKind) {
+        activeControlTiles.removeAll { $0 == tile }
+        preferencesStore.saveControlTiles(activeControlTiles)
+        FanHaptics.selection()
+    }
+
+    public func moveControlTiles(from source: IndexSet, to destination: Int) {
+        activeControlTiles.move(fromOffsets: source, toOffset: destination)
+        preferencesStore.saveControlTiles(activeControlTiles)
+        FanHaptics.selection()
+    }
+
+    public func resetControlTilesToDefault() {
+        activeControlTiles = ControlTileKind.defaultOrder
+        preferencesStore.saveControlTiles(activeControlTiles)
+        FanHaptics.selection()
     }
 
     // MARK: - Dashboard Metric Customization
@@ -551,7 +673,6 @@ public final class FanAppStore {
         phaseTracker.reset()
         lockedNaturalWindIndex = nil
         scheduleRealtimeCurveSync(delay: .milliseconds(80))
-        showToast("已柔化风速曲线", style: .info)
     }
 
     public func applyHandDrawnPoints(_ points: [Int]) {
@@ -565,6 +686,17 @@ public final class FanAppStore {
         phaseTracker.reset()
         lockedNaturalWindIndex = nil
         scheduleRealtimeCurveSync(delay: .milliseconds(60))
+    }
+
+    /// Fast 60fps local preview while scrubbing graphical wind controls (zero BLE traffic until finger lift).
+    public func previewCurveFromConfig() {
+        let floor = minimumAllowedCurveBound
+        if curveGeneratorConfig.lowerBound < floor {
+            curveGeneratorConfig.lowerBound = floor
+        }
+        curveGeneratorConfig.style = .custom
+        draftCurve = CurveGenerator.generate(config: curveGeneratorConfig, seed: 2026)
+        hasUnsavedCurveChanges = true
     }
 
     public func regenerateCurveFromConfig() {
@@ -653,9 +785,6 @@ public final class FanAppStore {
             }
         }
         await setNaturalWind(true)
-        if snapshot.isNaturalWindOn {
-            showToast("已开启自然风试吹", style: .success)
-        }
     }
 
     public func writeDraftCurveToDevice() async {
@@ -665,7 +794,6 @@ public final class FanAppStore {
             try await activeClient.writeNaturalWindCurve(draftCurve, persistToFlash: true)
             hasUnsavedCurveChanges = false
             FanHaptics.notify(.success)
-            showToast("曲线已存入风扇", style: .success)
         } catch {
             FanHaptics.notify(.error)
             showToast(error.localizedDescription, style: .error)
@@ -684,7 +812,7 @@ public final class FanAppStore {
             let curve = try await activeClient.readNaturalWindCurve()
             draftCurve = curve
             hasUnsavedCurveChanges = false
-            showToast("已读取风扇当前曲线", style: .success)
+            FanHaptics.selection()
         } catch {
             showToast(error.localizedDescription, style: .error)
         }
@@ -696,7 +824,7 @@ public final class FanAppStore {
                 let curve = try await activeClient.restoreDefaultNaturalWindCurve()
                 draftCurve = curve
                 hasUnsavedCurveChanges = false
-                showToast("已恢复出厂自然风曲线", style: .success)
+                FanHaptics.selection()
                 return
             } catch {
                 showToast(error.localizedDescription, style: .error)
@@ -704,7 +832,7 @@ public final class FanAppStore {
         } else {
             draftCurve = .defaultBalanced
             hasUnsavedCurveChanges = false
-            showToast("已恢复出厂自然风曲线", style: .info)
+            FanHaptics.selection()
         }
     }
 
@@ -753,9 +881,6 @@ public final class FanAppStore {
         FanHaptics.selection()
         if connectionState.isConnected {
             scheduleRealtimeCurveSync(delay: .zero)
-            showToast("已载入「\(saved.name)」并实时同步到风扇", style: .success)
-        } else {
-            showToast("已载入「\(saved.name)」", style: .info)
         }
     }
 
@@ -970,4 +1095,10 @@ public final class FanAppStore {
             startObservingTraces()
         }
     }
+
+    #if DEBUG
+    public func enterDebugConnectingPreview(deviceName: String, stage: String) {
+        connectionState = .connecting(deviceName: deviceName, stage: stage)
+    }
+    #endif
 }

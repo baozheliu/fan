@@ -16,7 +16,10 @@ struct FanControlApp: App {
         let liveTransport = CoreBluetoothTransport()
         let liveClient = FanBLEClient(transport: liveTransport, logFileURL: logURL)
 
-        let mockTransport = MockBLETransport()
+        let mockConfig = MockBLETransport.Configuration(
+            simulateCharging: ProcessInfo.processInfo.arguments.contains("--demo-charging")
+        )
+        let mockTransport = MockBLETransport(configuration: mockConfig)
         let simulatedClient = FanBLEClient(transport: mockTransport)
 
         let container: ModelContainer
@@ -41,13 +44,25 @@ struct FanControlApp: App {
             FanRootView(store: store)
                 #if DEBUG
                 .task {
-                    if ProcessInfo.processInfo.arguments.contains("--demo-preview") {
+                    let args = ProcessInfo.processInfo.arguments
+                    if args.contains("--demo-connecting") {
+                        try? await Task.sleep(for: .milliseconds(350))
+                        store.enterDebugConnectingPreview(deviceName: "W96D", stage: "正在同步风扇状态…")
+                    } else if args.contains("--demo-preview") {
                         await store.switchToSimulatedModeAndConnect()
-                        if ProcessInfo.processInfo.arguments.contains("--tab-wind") {
+                        if args.contains("--demo-high-speed") {
+                            await store.setGear(4)
+                        }
+                        if args.contains("--demo-multi-active") {
+                            await store.setNaturalWind(true)
+                            await store.setTimerSeconds(3600)
+                            await store.setLight(false)
+                        }
+                        if args.contains("--tab-wind") {
                             store.selectedTab = .naturalWind
-                        } else if ProcessInfo.processInfo.arguments.contains("--tab-power") {
+                        } else if args.contains("--tab-power") {
                             store.selectedTab = .power
-                        } else if ProcessInfo.processInfo.arguments.contains("--tab-settings") {
+                        } else if args.contains("--tab-settings") {
                             store.selectedTab = .settings
                         }
                     }

@@ -834,6 +834,16 @@ public actor FanBLEClient: FanDeviceClient {
     }
 
     /// Phase 2 (preemptible micro-tasks): each step yields the scheduler so `.write` taps preempt within <= 1 RTT (~70ms).
+    private func syncPowerStatusStep() async {
+        guard snapshot.capabilities.supportsPowerStatus,
+              let d = try? await tracedRead(GATTUUIDs.Characteristic.powerStatus, label: "读端口 FFD2"),
+              let ps = try? WITRNProtocol.parsePowerStatus(d)
+        else { return }
+        snapshot.powerStatus = ps
+        snapshot.lastUpdatedAt = Date()
+        publishSnapshot()
+    }
+
     private func performDeferredSync(generation: UInt64) async {
         // Step 2a: FEE0 firmware version & SN
         _ = try? await scheduler.enqueue(priority: .read, expectedGeneration: generation) { [self] in
@@ -846,6 +856,10 @@ public actor FanBLEClient: FanDeviceClient {
         // Step 2c: Natural wind curve (FFE2 + FFE1 + FFE3)
         _ = try? await scheduler.enqueue(priority: .read, expectedGeneration: generation) { [self] in
             await self.syncNaturalWindCurveStep()
+        }
+        // Step 2c2: FFD2 power port & charging state
+        _ = try? await scheduler.enqueue(priority: .read, expectedGeneration: generation) { [self] in
+            await self.syncPowerStatusStep()
         }
         // Step 2d: Remaining settings (FFF5, FFF6, FFC1, FFD4) & timer/turbo/light
         _ = try? await scheduler.enqueue(priority: .read, expectedGeneration: generation) { [self] in
@@ -1157,6 +1171,12 @@ public actor FanBLEClient: FanDeviceClient {
            let bat = try? WITRNProtocol.parseBatteryInfo(d)
         {
             snapshot.battery = bat
+        }
+        if snapshot.capabilities.supportsPowerStatus,
+           let d = try? await tracedRead(GATTUUIDs.Characteristic.powerStatus, label: "读端口 FFD2"),
+           let ps = try? WITRNProtocol.parsePowerStatus(d)
+        {
+            snapshot.powerStatus = ps
         }
         if snapshot.capabilities.supportsMotorInfo,
            let d = try? await tracedRead(GATTUUIDs.Characteristic.motorInfo, label: "读电机 FFD3"),

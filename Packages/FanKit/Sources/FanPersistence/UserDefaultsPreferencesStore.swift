@@ -4,6 +4,7 @@ import Foundation
 public final class UserDefaultsPreferencesStore: PreferencesStoreProtocol, @unchecked Sendable {
     private enum Key {
         static let dashboardMetrics = "fancontrol.dashboard.metrics.v1"
+        static let controlTiles = "fancontrol.control.tiles.v1"
         static let lastDeviceId = "fancontrol.ble.lastDeviceId.v1"
         static let lastDeviceName = "fancontrol.ble.lastDeviceName.v1"
     }
@@ -28,6 +29,21 @@ public final class UserDefaultsPreferencesStore: PreferencesStoreProtocol, @unch
         let trimmed = Array(metrics.prefix(4))
         if let data = try? JSONEncoder().encode(trimmed) {
             defaults.set(data, forKey: Key.dashboardMetrics)
+        }
+    }
+
+    public func loadControlTiles() -> [ControlTileKind] {
+        guard let data = defaults.data(forKey: Key.controlTiles),
+              let decoded = try? JSONDecoder().decode([ControlTileKind].self, from: data)
+        else {
+            return ControlTileKind.defaultOrder
+        }
+        return decoded
+    }
+
+    public func saveControlTiles(_ tiles: [ControlTileKind]) {
+        if let data = try? JSONEncoder().encode(tiles) {
+            defaults.set(data, forKey: Key.controlTiles)
         }
     }
 

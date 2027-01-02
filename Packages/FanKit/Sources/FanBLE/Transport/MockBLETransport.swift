@@ -19,6 +19,7 @@ public actor MockBLETransport: BLETransport {
         public var maxWriteLengthWithoutResponse: Int
         public var simulatedLatency: Duration
         public var natureWindStepInterval: Duration
+        public var simulateCharging: Bool
 
         public init(
             deviceName: String = "W96D (虚拟演示)",
@@ -30,7 +31,8 @@ public actor MockBLETransport: BLETransport {
             maxWriteLengthWithResponse: Int = 512,
             maxWriteLengthWithoutResponse: Int = 20,
             simulatedLatency: Duration = .milliseconds(8),
-            natureWindStepInterval: Duration = .seconds(2)
+            natureWindStepInterval: Duration = .seconds(2),
+            simulateCharging: Bool = false
         ) {
             self.deviceName = deviceName
             self.firmwareVersion = firmwareVersion
@@ -42,6 +44,7 @@ public actor MockBLETransport: BLETransport {
             self.maxWriteLengthWithoutResponse = maxWriteLengthWithoutResponse
             self.simulatedLatency = simulatedLatency
             self.natureWindStepInterval = natureWindStepInterval
+            self.simulateCharging = simulateCharging
         }
     }
 
@@ -457,7 +460,18 @@ public actor MockBLETransport: BLETransport {
 
     private func buildBatteryData() -> Data {
         let load = effectiveMotorLoad()
-        let batCurrent = Int16(clamping: load.currentMa == 0 ? 15 : Int(Double(load.currentMa) * 1.15))
+        // Physically consistent boost-converter power conservation:
+        // P_bat = P_motor / efficiency (88%) + MCU quiescent (~15 mA), or charging current when plugged in.
+        let batCurrent: Int16 = {
+            if config.simulateCharging {
+                return Int16(1850) // ~6.87 W charging into cell at 3.716 V
+            }
+            guard load.currentMa > 0, batteryVoltageMv > 0 else { return 15 }
+            let motorPowerMw = Double(load.motorVoltageMv) * Double(load.currentMa) / 1000.0
+            let requiredBatMw = motorPowerMw / 0.88
+            let currentMa = Int((requiredBatMw * 1000.0 / Double(batteryVoltageMv)).rounded()) + 15
+            return Int16(clamping: currentMa)
+        }()
         var d = Data()
         d.append(WITRNProtocol.packUInt16BE(Int(batteryVoltageMv))) // 0..1
         d.append(WITRNProtocol.packUInt16BE(Int(UInt16(bitPattern: batCurrent)))) // 2..3
@@ -474,6 +488,15 @@ public actor MockBLETransport: BLETransport {
     }
 
     private func buildPowerStatusData() -> Data {
+        if config.simulateCharging {
+            var d = Data()
+            d.append(WITRNProtocol.packUInt32BE(9_040)) // 9.04 V PD charging
+            d.append(WITRNProtocol.packUInt16BE(1_100)) // 1100 mA -> ~9.94 W port input
+            d.append(0x01) // powC
+            d.append(0x01) // powSta: 1=charging
+            d.append(contentsOf: [0x00, 0x00]) // USB-C switches enabled
+            return d
+        }
         let running = gear > 0 || speedPercent > 0 || turboOn == 1 || natureWindOn == 1
         var d = Data()
         d.append(WITRNProtocol.packUInt32BE(0)) // VBUS 0 mV

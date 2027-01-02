@@ -15,13 +15,14 @@ public struct DurationPreset: Sendable, Identifiable, Equatable {
     }
 }
 
-/// Clean expandable duration picker with preset pills, continuous slider, and gentle stepping.
+/// Clean expandable duration control powered purely by the momentum-inertia precision tick ruler.
 public struct ExpandableDurationControl: View {
     let title: String
     let subtitle: String?
     let currentSeconds: Int
     let maxSeconds: Int
     let zeroLabel: String
+    let zeroTickLabel: String
     let presets: [DurationPreset]
     let onCommitSeconds: (Int) -> Void
 
@@ -34,7 +35,8 @@ public struct ExpandableDurationControl: View {
         currentSeconds: Int,
         maxSeconds: Int,
         zeroLabel: String = "关闭",
-        presets: [DurationPreset],
+        zeroTickLabel: String = "常连",
+        presets: [DurationPreset] = [],
         onCommitSeconds: @escaping (Int) -> Void
     ) {
         self.title = title
@@ -42,12 +44,16 @@ public struct ExpandableDurationControl: View {
         self.currentSeconds = currentSeconds
         self.maxSeconds = maxSeconds
         self.zeroLabel = zeroLabel
+        self.zeroTickLabel = zeroTickLabel
         self.presets = presets
         self.onCommitSeconds = onCommitSeconds
         self._draftSeconds = State(initialValue: Double(currentSeconds))
     }
 
     public var body: some View {
+        let stepSeconds: Double = maxSeconds >= 1800 ? 30 : 10
+        let displayedSec = isExpanded ? Int(draftSeconds.rounded()) : currentSeconds
+
         VStack(alignment: .leading, spacing: 14) {
             Button {
                 FanHaptics.selection()
@@ -68,9 +74,10 @@ public struct ExpandableDurationControl: View {
                     }
                     Spacer()
                     HStack(spacing: 6) {
-                        Text(currentSeconds == 0 ? zeroLabel : Self.formatHumanDuration(currentSeconds))
+                        Text(displayedSec == 0 ? zeroLabel : Self.formatHumanDuration(displayedSec))
                             .font(.subheadline.weight(.medium).monospacedDigit())
-                            .foregroundStyle(currentSeconds > 0 ? FanColor.accent : FanColor.textSecondary)
+                            .foregroundStyle(displayedSec > 0 ? FanColor.textPrimary : FanColor.textSecondary)
+                            .contentTransition(.numericText())
                         Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                             .font(.caption2.weight(.bold))
                             .foregroundStyle(FanColor.textTertiary)
@@ -82,58 +89,22 @@ public struct ExpandableDurationControl: View {
             .buttonStyle(.plain)
 
             if isExpanded {
-                VStack(alignment: .leading, spacing: 14) {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 8)], spacing: 8) {
-                        ForEach(presets) { preset in
-                            let isSelected = !preset.isIncremental && Int(draftSeconds.rounded()) == preset.seconds
-                            Button {
-                                FanHaptics.selection()
-                                let next: Int
-                                if preset.seconds == 0 && !preset.isIncremental {
-                                    next = 0
-                                } else if preset.isIncremental {
-                                    next = min(maxSeconds, max(0, Int(draftSeconds.rounded()) + preset.seconds))
-                                } else {
-                                    next = min(maxSeconds, max(0, preset.seconds))
-                                }
-                                draftSeconds = Double(next)
-                                onCommitSeconds(next)
-                            } label: {
-                                Text(preset.label)
-                                    .font(.caption.weight(.semibold))
-                                    .frame(maxWidth: .infinity)
-                                    .frame(minHeight: 36)
-                                    .background(isSelected ? FanColor.inkPrimary : FanColor.elevatedSurface)
-                                    .foregroundStyle(isSelected ? FanColor.onInkPrimary : FanColor.textPrimary)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            }
-                            .buttonStyle(TactileScaleButtonStyle())
-                        }
+                TactileScaleRulerView(
+                    value: $draftSeconds,
+                    range: 0...Double(maxSeconds),
+                    step: stepSeconds,
+                    majorInterval: 4,
+                    tickSpacing: 11,
+                    labelFormatter: { sec in
+                        let s = Int(sec.rounded())
+                        if s == 0 { return zeroTickLabel }
+                        if s >= 60 { return "\(s / 60)m" }
+                        return "\(s)s"
+                    },
+                    onCommit: { finalVal in
+                        onCommitSeconds(Int(finalVal.rounded()))
                     }
-
-                    Slider(
-                        value: $draftSeconds,
-                        in: 0...Double(maxSeconds),
-                        step: maxSeconds > 1200 ? 60 : 5
-                    ) { editing in
-                        if !editing {
-                            onCommitSeconds(Int(draftSeconds.rounded()))
-                        }
-                    }
-                    .tint(FanColor.accent)
-
-                    HStack(spacing: 8) {
-                        stepButton("-30秒", delta: -30)
-                        stepButton("-10秒", delta: -10)
-                        Spacer()
-                        Text(Int(draftSeconds.rounded()) == 0 ? zeroLabel : Self.formatHumanDuration(Int(draftSeconds.rounded())))
-                            .font(.caption.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(FanColor.textPrimary)
-                        Spacer()
-                        stepButton("+10秒", delta: 10)
-                        stepButton("+30秒", delta: 30)
-                    }
-                }
+                )
                 .padding(.top, 2)
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -141,24 +112,6 @@ public struct ExpandableDurationControl: View {
         .onChange(of: currentSeconds) { _, newValue in
             draftSeconds = Double(newValue)
         }
-    }
-
-    private func stepButton(_ label: String, delta: Int) -> some View {
-        Button {
-            FanHaptics.selection()
-            let next = min(maxSeconds, max(0, Int(draftSeconds.rounded()) + delta))
-            draftSeconds = Double(next)
-            onCommitSeconds(next)
-        } label: {
-            Text(label)
-                .font(.caption2.weight(.semibold).monospacedDigit())
-                .foregroundStyle(FanColor.textSecondary)
-                .padding(.horizontal, 10)
-                .frame(minHeight: 32)
-                .background(FanColor.elevatedSurface)
-                .clipShape(Capsule())
-        }
-        .buttonStyle(TactileScaleButtonStyle())
     }
 
     public static func formatHumanDuration(_ seconds: Int) -> String {

@@ -116,6 +116,21 @@ public struct PowerPortStatus: Sendable, Equatable, Codable {
     }
 
     public var vbusV: Double { Double(vbusMv) / 1000.0 }
+
+    /// True when an external USB-C source or sink is actually present.
+    /// Guards against firmware variants that send `0 mV / 0 mA` instead of `0x7FFF` when unplugged.
+    public var isEffectivelyConnected: Bool {
+        if chargeState == .charging { return true }
+        if vbusMv >= 1500 { return true }
+        if vbusConnected, let ma = vbusMa, abs(ma) > 0 { return true }
+        return false
+    }
+
+    /// Directly measured USB-C port power (Watts) when both VBUS voltage and non-zero current are reported.
+    public var measuredPowerW: Double? {
+        guard isEffectivelyConnected, vbusMv >= 1000, let ma = vbusMa, abs(ma) > 0 else { return nil }
+        return vbusV * Double(abs(ma)) / 1000.0
+    }
 }
 
 public struct MotorTelemetry: Sendable, Equatable, Codable {
@@ -243,5 +258,69 @@ public enum DashboardMetricKind: String, Sendable, CaseIterable, Codable, Identi
         .batteryVoltage,
         .batteryCurrent,
         .batteryPower,
+    ]
+}
+
+/// Customizable interactive control cards displayed on the Home (`风力`) screen.
+public enum ControlTileKind: String, Sendable, CaseIterable, Codable, Identifiable {
+    case naturalWind
+    case turbo
+    case timer
+    case light
+    case ecoMode
+    case alwaysOnBluetooth
+    case gearDownMode
+    case batteryOverview
+    case livePower
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .naturalWind: "自然风"
+        case .turbo: "极速风"
+        case .timer: "定时关机"
+        case .light: "夜间熄灯"
+        case .ecoMode: "节能续航"
+        case .alwaysOnBluetooth: "蓝牙常连"
+        case .gearDownMode: "机身「-」键"
+        case .batteryOverview: "电池续航"
+        case .livePower: "实时功耗"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .naturalWind: "开关自然起伏风"
+        case .turbo: "一键满载送风与时长"
+        case .timer: "设定倒计时自动停转"
+        case .light: "开关机身指示灯"
+        case .ecoMode: "低电柔和降速省电"
+        case .alwaysOnBluetooth: "切换停转不断蓝牙"
+        case .gearDownMode: "切换逐级减挡或直接关机"
+        case .batteryOverview: "查看电量百分比与续航"
+        case .livePower: "查看实时瓦数与电流"
+        }
+    }
+
+    public var iconName: String {
+        switch self {
+        case .naturalWind: "wind"
+        case .turbo: "bolt.fill"
+        case .timer: "timer"
+        case .light: "moon.fill"
+        case .ecoMode: "leaf"
+        case .alwaysOnBluetooth: "dot.radiowaves.left.and.right"
+        case .gearDownMode: "power"
+        case .batteryOverview: "battery.75percent"
+        case .livePower: "gauge.with.dots.needle.33percent"
+        }
+    }
+
+    public static let defaultOrder: [ControlTileKind] = [
+        .naturalWind,
+        .turbo,
+        .timer,
+        .light,
     ]
 }

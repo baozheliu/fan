@@ -31,40 +31,87 @@ private extension Color {
 // Zero decorative blues or harsh reds — hierarchy comes strictly from tone, typography, light, and space.
 
 public enum FanColor {
-    /// Warm alabaster paper in Light Mode; matte obsidian in Dark Mode.
+    /// Warm alabaster paper in Light Mode; deep warm-slate obsidian in Dark Mode.
     public static let canvasBackground = Color.adaptive(
-        light: (0.965, 0.965, 0.957, 1.0), // #F6F6F4
-        dark:  (0.063, 0.063, 0.067, 1.0)  // #101011
+        light: (0.961, 0.961, 0.949, 1.0), // #F5F5F2
+        dark:  (0.071, 0.071, 0.082, 1.0)  // #121215
     )
 
-    /// Pure porcelain card surface in Light Mode; elevated matte charcoal in Dark Mode.
+    /// Slightly lifted surface for bottom sheets so modals separate crisply from the backdrop.
+    public static let sheetBackground = Color.adaptive(
+        light: (0.965, 0.965, 0.953, 1.0), // #F6F6F3
+        dark:  (0.090, 0.094, 0.110, 1.0)  // #17181C
+    )
+
+    /// Pure porcelain card surface in Light Mode; warm anodized graphite in Dark Mode.
     public static let cardSurface = Color.adaptive(
         light: (1.000, 1.000, 1.000, 1.0), // #FFFFFF
-        dark:  (0.114, 0.114, 0.122, 1.0)  // #1D1D1F
+        dark:  (0.122, 0.125, 0.149, 1.0)  // #1F2026
     )
 
-    /// Soft recessed stone for tracks, wells, and subtle pills.
+    /// Soft recessed mineral stone for tracks, wells, and subtle pills.
     public static let elevatedSurface = Color.adaptive(
-        light: (0.937, 0.937, 0.925, 1.0), // #EFEFEC
-        dark:  (0.169, 0.169, 0.180, 1.0)  // #2B2B2E
+        light: (0.933, 0.933, 0.918, 1.0), // #EEEEEA
+        dark:  (0.176, 0.180, 0.212, 1.0)  // #2D2E36
     )
 
-    /// Whisper-quiet neutral hairline border.
+    /// Quiet recessed surface for unselected home control tiles (borderless tonal step below active cards).
+    public static let tileInactiveSurface = Color.adaptive(
+        light: (0.935, 0.935, 0.920, 1.0), // #EEEEB / warm stone
+        dark:  (0.106, 0.108, 0.122, 1.0)  // #1B1B1F
+    )
+
+    /// Recessed instrument well placed inside a `cardSurface` (darker than card in BOTH Light & Dark modes).
+    public static let recessedWellSurface = Color.adaptive(
+        light: (0.945, 0.945, 0.933, 1.0), // #F1F1EE
+        dark:  (0.082, 0.084, 0.098, 1.0)  // #151519
+    )
+
+    /// Elevated flat solid surface for active home control tiles (pure porcelain in Light / lifted warm graphite in Dark).
+    /// Zero gradients, zero heavy black bricks, zero obvious borders.
+    public static let tileActiveSurface = Color.adaptive(
+        light: (1.000, 1.000, 1.000, 1.0), // #FFFFFF
+        dark:  (0.157, 0.161, 0.184, 1.0)  // #28292F
+    )
+
+    /// Whisper-quiet neutral hairline border (used sparingly only where surface contrast needs a hint).
     public static let borderSubtle = Color.adaptive(
-        light: (0.080, 0.080, 0.090, 0.055),
-        dark:  (1.000, 1.000, 1.000, 0.075)
+        light: (0.080, 0.080, 0.090, 0.045),
+        dark:  (1.000, 1.000, 1.000, 0.065)
     )
 
-    /// Primary ink for active controls, dial arc, waveforms, and inverted surfaces.
+    /// Primary ink for active controls, dial arc, waveforms, and unified focal icon badges.
     public static let inkPrimary = Color.adaptive(
-        light: (0.094, 0.094, 0.102, 1.0), // #18181A
-        dark:  (0.957, 0.957, 0.949, 1.0)  // #F4F4F2
+        light: (0.118, 0.122, 0.133, 1.0), // #1E1F22 soft warm charcoal
+        dark:  (0.922, 0.918, 0.898, 1.0)  // #EBEAE5 warm platinum
     )
 
     /// High-contrast foreground placed on top of `inkPrimary`.
     public static let onInkPrimary = Color.adaptive(
         light: (0.992, 0.992, 0.988, 1.0),
-        dark:  (0.082, 0.082, 0.090, 1.0)
+        dark:  (0.086, 0.090, 0.102, 1.0)
+    )
+
+    /// Native iOS HIG semantic systemGreen — strictly flat solid, automatically calibrated for Light, Dark, and High Contrast.
+    public static let chargingSage: Color = {
+        #if os(iOS)
+        Color(UIColor.systemGreen)
+        #elseif os(macOS)
+        Color(NSColor.systemGreen)
+        #else
+        Color.green
+        #endif
+    }()
+
+    public static let chargingBadgeBg = Color.adaptive(
+        light: (0.204, 0.780, 0.349, 0.12), // systemGreen 12%
+        dark:  (0.188, 0.820, 0.345, 0.16)  // systemGreen dark 16%
+    )
+
+    /// Flat solid architectural graphite/platinum for non-charging battery bar (zero gradient, zero harsh pitch black).
+    public static let barDischargingFill = Color.adaptive(
+        light: (0.235, 0.243, 0.267, 1.0), // #3C3E44
+        dark:  (0.847, 0.843, 0.824, 1.0)  // #D8D7D2
     )
 
     /// Primary interactive accent — strictly monochromatic charcoal / warm white (zero light blue).
@@ -75,16 +122,10 @@ public enum FanColor {
         dark:  (0.957, 0.957, 0.949, 0.120)
     )
 
-    /// Subtle muted sage reserved exclusively for tiny 6pt connected/charging indicator dots.
-    public static let connectedGreen = Color.adaptive(
-        light: (0.235, 0.490, 0.396, 1.0), // #3C7D65
-        dark:  (0.408, 0.675, 0.569, 1.0)  // #68AC91
-    )
+    /// Native iOS HIG systemGreen for connected indicator dots (unified with charging green).
+    public static let connectedGreen = chargingSage
 
-    public static let connectedGreenBg = Color.adaptive(
-        light: (0.235, 0.490, 0.396, 0.09),
-        dark:  (0.408, 0.675, 0.569, 0.14)
-    )
+    public static let connectedGreenBg = chargingBadgeBg
 
     /// Quiet neutral-warm stone for subtle advisories (no loud orange).
     public static let warningAmber = Color.adaptive(

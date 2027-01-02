@@ -126,4 +126,33 @@ struct FanDomainTests {
         let locked28 = tracker.observe(measuredSpeed: 68, in: curve, totalSeconds: 256, at: t0.addingTimeInterval(18))
         #expect(locked28 == 28)
     }
+
+    @Test("FanSnapshot.matchedActiveGear prevents gear strip misalignment with real motor speed")
+    func matchedActiveGearConsistency() {
+        // Off state
+        let off = FanSnapshot(gear: 0, speedPercent: 0, speedCalibration: [25, 40, 60, 100])
+        #expect(off.matchedActiveGear == 0)
+
+        // Exact gear 4 match
+        let gear4 = FanSnapshot(gear: 4, speedPercent: 85, speedCalibration: [25, 40, 60, 85])
+        #expect(gear4.matchedActiveGear == 4)
+
+        // Stale gear 1 while motor was moved to 85% (matches gear 4 -> resolves to 4, never stale 1)
+        let staleGear1At85 = FanSnapshot(gear: 1, speedPercent: 85, speedCalibration: [25, 40, 60, 85])
+        #expect(staleGear1At85.matchedActiveGear == 4)
+
+        // Custom stepless speed 73% between gear 3 (60%) and gear 4 (85%) -> highlights no gear
+        let customStepless = FanSnapshot(gear: 1, speedPercent: 73, speedCalibration: [25, 40, 60, 85])
+        #expect(customStepless.matchedActiveGear == nil)
+
+        // Duplicate calibrated speeds (domino push) preserve exact active gear
+        let duplicate = FanSnapshot(gear: 3, speedPercent: 60, speedCalibration: [25, 60, 60, 100])
+        #expect(duplicate.matchedActiveGear == 3)
+
+        // Natural wind & Turbo suppress gear highlight
+        let natural = FanSnapshot(gear: 1, speedPercent: 25, isNaturalWindOn: true, speedCalibration: [25, 40, 60, 100])
+        #expect(natural.matchedActiveGear == nil)
+        let turbo = FanSnapshot(gear: 4, speedPercent: 100, isTurboOn: true, speedCalibration: [25, 40, 60, 100])
+        #expect(turbo.matchedActiveGear == nil)
+    }
 }

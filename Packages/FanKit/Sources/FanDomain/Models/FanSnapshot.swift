@@ -201,6 +201,21 @@ public struct FanSnapshot: Sendable, Equatable {
         return gear == 0 ? "关" : "\(gear)档"
     }
 
+    /// The gear (`0...4`) that accurately matches the current real motor speed, or `nil`
+    /// when running in Turbo/Natural Wind or at a custom stepless speed between gears.
+    /// Prevents the UI gear strip from highlighting a stale gear whose speed disagrees with the dial.
+    public var matchedActiveGear: Int? {
+        if isTurboOn || isNaturalWindOn { return nil }
+        if speedPercent == 0 { return 0 }
+        if gear >= 1, gear <= speedCalibration.count, speedCalibration[gear - 1] == speedPercent {
+            return gear
+        }
+        if let matchIndex = speedCalibration.firstIndex(of: speedPercent) {
+            return matchIndex + 1
+        }
+        return nil
+    }
+
     public func formattedMetric(_ kind: DashboardMetricKind) -> (title: String, value: String) {
         switch kind {
         case .pwm:

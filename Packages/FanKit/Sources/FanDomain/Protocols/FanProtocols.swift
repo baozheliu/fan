@@ -143,8 +143,15 @@ public protocol CurveRepositoryProtocol: Sendable {
 public protocol PreferencesStoreProtocol: Sendable {
     func loadDashboardMetrics() -> [DashboardMetricKind]
     func saveDashboardMetrics(_ metrics: [DashboardMetricKind])
+    func loadControlTiles() -> [ControlTileKind]
+    func saveControlTiles(_ tiles: [ControlTileKind])
     func loadLastConnectedDeviceId() -> UUID?
     func saveLastConnectedDeviceId(_ id: UUID?)
     func loadLastConnectedDeviceName() -> String?
     func saveLastConnectedDeviceName(_ name: String?)
+}
+
+public extension PreferencesStoreProtocol {
+    func loadControlTiles() -> [ControlTileKind] { ControlTileKind.defaultOrder }
+    func saveControlTiles(_ tiles: [ControlTileKind]) {}
 }
